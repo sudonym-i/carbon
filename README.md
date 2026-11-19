@@ -1,0 +1,43 @@
+# TypeMD
+
+A lightweight, Obsidian-style live-preview editor for [Typst](https://github.com/typst/typst).
+
+Notes stay plain `.typ` source. Markup is hidden and styled as you write, and
+it comes back where the cursor is so you can edit it. Equations and block-level
+Typst code (`#table`, `#figure`, `#rect`, …) are compiled by the real Typst
+compiler (via [typst.ts](https://github.com/Myriad-Dreamin/typst.ts), Typst
+compiled to WebAssembly) and shown inline.
+
+```bash
+pnpm install
+pnpm dev        # http://localhost:5173
+pnpm build      # static site in dist/
+```
+
+## Features
+
+- Live preview for headings, `*strong*`, `_emph_`, `` `raw` ``, links, labels,
+  references, comments, escapes, bullet / numbered / term lists, and code blocks
+- Inline and display math rendered by Typst; clicking an equation opens its
+  source with a live preview below it
+- Block `#…` expressions rendered by Typst; `#set` / `#show` / `#let` /
+  `#import` rules in the note apply to every rendered snippet
+- Reading view (⌘E) compiles the whole note; PDF export uses your own page setup
+- Vault in the browser (localStorage) or a real folder of `.typ` files
+  (File System Access API, Chromium browsers)
+- Quick switcher (⌘O), command palette (⌘P), outline, light / dark themes
+- Shortcuts: ⌘B strong, ⌘I emphasis, ⌘` raw, ⌘M math, ⌘F search
+
+## Layout
+
+| File | Role |
+| --- | --- |
+| `src/typst/parse.ts` | Small forgiving scanner for Typst markup |
+| `src/typst/render.ts` | typst.ts wrapper: snippets → SVG, documents → SVG / PDF |
+| `src/editor/livePreview.ts` | CodeMirror decorations and widgets (the live preview) |
+| `src/editor/setup.ts` | Editor extensions, keymaps, list continuation |
+| `src/vault.ts` | Browser and folder storage backends |
+| `src/main.ts` | App shell: sidebar, palette, reading view, theme |
+
+The Typst compiler WASM is ~28 MB (~11 MB gzipped) and fonts are fetched from
+jsDelivr on first use; the editor itself is ~120 KB gzipped.

@@ -1,0 +1,405 @@
+/**
+ * Obsidian-style "live preview" for Typst.
+ *
+ * The document stays plain Typst source. Markup characters (`*`, `_`, `=`, …)
+ * are hidden and the text is styled, except where the cursor is, where the raw
+ * source comes back so it can be edited. Equations and block-level Typst
+ * content are rendered by the real Typst compiler (WASM) and swapped in as
+ * widgets.
+ */
+import { EditorState, Range, StateEffect, StateField, Text } from '@codemirror/state';
+import { Decoration, DecorationSet, EditorView, WidgetType } from '@codemirror/view';
+import { collectPreamble, Node, parse } from '../typst/parse';
+import { RenderResult, RenderStyle, renderBlock, renderMath } from '../typst/render';
+
+// ---------------------------------------------------------------- render style
+
+let currentStyle: RenderStyle = { color: '#dadada', size: 16, width: 700 };
+const styleKey = () => `${currentStyle.color}|${currentStyle.size}|${Math.round(currentStyle.width / 50)}`;
+
+/** Effect that forces all rendered widgets to re-render (theme / size change). */
+export const refreshRender = StateEffect.define<RenderStyle>();
+
+export function readRenderStyle(view: EditorView): RenderStyle {
+  const cs = getComputedStyle(view.contentDOM);
+  const color = getComputedStyle(document.documentElement).getPropertyValue('--text-normal').trim() || '#dadada';
+  return {
+    color: toHex(color),
+    size: parseFloat(cs.fontSize) || 16,
+    width: view.contentDOM.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) || 700,
+  };
+}
+
+function toHex(color: string): string {
+  if (color.startsWith('#')) return color;
+  const m = color.match(/\d+(\.\d+)?/g);
+  if (!m) return '#dadada';
+  return '#' + m.slice(0, 3).map((v) => Math.round(+v).toString(16).padStart(2, '0')).join('');
+}
+
+// ---------------------------------------------------------------- widgets
+
+function fill(el: HTMLElement, p: Promise<RenderResult>, view: EditorView, fallback: string) {
+  el.classList.add('tm-loading');
+  el.textContent = fallback;
+  p.then((res) => {
+    el.classList.remove('tm-loading');
+    if ('svg' in res) {
+      el.innerHTML = res.svg;
+      el.classList.remove('tm-error');
+    } else {
+      el.classList.add('tm-error');
+      el.textContent = '';
+      const src = document.createElement('code');
+      src.textContent = fallback;
+      const msg = document.createElement('div');
+      msg.className = 'tm-error-msg';
+      msg.textContent = res.error;
+      el.append(src, msg);
+    }
+    view.requestMeasure();
+  });
+}
+
+/** Clicking a rendered widget puts the cursor into its source. */
+function selectOnClick(el: HTMLElement, view: EditorView, offset: number) {
+  el.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const pos = view.posAtDOM(el);
+    view.dispatch({ selection: { anchor: Math.min(view.state.doc.length, pos + offset) } });
+    view.focus();
+  });
+}
+
+/** The user's source, without the numbering prefix added for rendering. */
+const sourceOf = (src: string) => src.replace(/^#counter\(math\.equation\)\.update\(\d+\)\n/, '');
+
+class MathWidget extends WidgetType {
+  constructor(
+    readonly src: string,
+    readonly display: boolean,
+    readonly preamble: string,
+    readonly key: string,
+    readonly block: boolean,
+  ) {
+    super();
+  }
+  eq(o: MathWidget) {
+    return o.src === this.src && o.display === this.display && o.preamble === this.preamble && o.key === this.key && o.block === this.block;
+  }
+  toDOM(view: EditorView) {
+    const el = document.createElement(this.block ? 'div' : 'span');
+    el.className = this.display ? 'tm-math tm-math-display' : 'tm-math tm-math-inline';
+    // Block equations are laid out at full width so numbering sits at the margin.
+    const p = this.block ? renderBlock(this.src, currentStyle, this.preamble) : renderMath(this.src, currentStyle, this.preamble);
+    fill(el, p, view, sourceOf(this.src));
+    selectOnClick(el, view, this.block ? 0 : 1);
+    return el;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+class BlockWidget extends WidgetType {
+  constructor(
+    readonly src: string,
+    readonly preamble: string,
+    readonly key: string,
+    readonly preview: boolean,
+  ) {
+    super();
+  }
+  eq(o: BlockWidget) {
+    return o.src === this.src && o.preamble === this.preamble && o.key === this.key && o.preview === this.preview;
+  }
+  toDOM(view: EditorView) {
+    const el = document.createElement('div');
+    el.className = this.preview ? 'tm-block tm-preview' : 'tm-block';
+    fill(el, renderBlock(this.src, currentStyle, this.preamble), view, sourceOf(this.src));
+    if (!this.preview) selectOnClick(el, view, 0);
+    return el;
+  }
+  ignoreEvent() {
+    return !this.preview;
+  }
+}
+
+class BulletWidget extends WidgetType {
+  eq() {
+    return true;
+  }
+  toDOM() {
+    const el = document.createElement('span');
+    el.className = 'tm-bullet';
+    el.textContent = '•';
+    return el;
+  }
+}
+
+class NumberWidget extends WidgetType {
+  constructor(readonly n: number) {
+    super();
+  }
+  eq(o: NumberWidget) {
+    return o.n === this.n;
+  }
+  toDOM() {
+    const el = document.createElement('span');
+    el.className = 'tm-list-mark';
+    el.textContent = `${this.n}.`;
+    return el;
+  }
+}
+
+class LangWidget extends WidgetType {
+  constructor(readonly lang: string) {
+    super();
+  }
+  eq(o: LangWidget) {
+    return o.lang === this.lang;
+  }
+  toDOM() {
+    const el = document.createElement('span');
+    el.className = 'tm-code-lang';
+    el.textContent = this.lang;
+    return el;
+  }
+}
+
+// ---------------------------------------------------------------- decorations
+
+const hide = Decoration.replace({});
+const mark = (cls: string) => Decoration.mark({ class: cls });
+const line = (cls: string) => Decoration.line({ class: cls });
+const bullet = Decoration.replace({ widget: new BulletWidget() });
+
+const markerMark = mark('tm-marker');
+
+function build(state: EditorState): DecorationSet {
+  const doc = state.doc;
+  const text = doc.toString();
+  const nodes = parse(text);
+  const sel = state.selection.ranges;
+  const key = styleKey();
+  const out: Range<Decoration>[] = [];
+
+  const touches = (from: number, to: number) => sel.some((r) => r.from <= to && r.to >= from);
+  const lineSpan = (from: number, to: number): [number, number] => [doc.lineAt(from).from, doc.lineAt(to).to];
+  const touchesLines = (from: number, to: number) => {
+    const [a, b] = lineSpan(from, to);
+    return touches(a, b);
+  };
+  /** Whether [from, to) covers whole lines (ignoring surrounding whitespace). */
+  const ownsLines = (from: number, to: number) => {
+    const [a, b] = lineSpan(from, to);
+    return text.slice(a, from).trim() === '' && /^\s*(<[\p{L}\p{N}_:.-]+>)?\s*$/u.test(text.slice(to, b));
+  };
+  const eachLine = (from: number, to: number, f: (l: { from: number; number: number }, first: boolean, last: boolean) => void) => {
+    const first = doc.lineAt(from).number;
+    const last = doc.lineAt(to).number;
+    for (let ln = first; ln <= last; ln++) f(doc.line(ln), ln === first, ln === last);
+  };
+
+  // Rules (#set, #show, #let, #import) apply to every rendered snippet.
+  const preamble = collectPreamble(text, nodes);
+
+  // Auto-numbering for `+` items: consecutive items at the same indent count up.
+  const enumNumbers = new Map<number, number>();
+  {
+    const counters = new Map<number, { n: number; line: number }>();
+    for (const nd of nodes) {
+      if (nd.type !== 'list' || nd.kind !== 'enum' || text[nd.from] !== '+') continue;
+      const l = doc.lineAt(nd.from);
+      const indent = nd.from - l.from;
+      const prev = counters.get(indent);
+      let continues = !!prev;
+      if (prev) {
+        for (let ln = prev.line + 1; ln < l.number && continues; ln++) {
+          const t = doc.line(ln).text;
+          if (t.trim() === '') continue;
+          const ind = t.length - t.trimStart().length;
+          if (ind <= indent && !t.trimStart().startsWith('+ ')) continues = false;
+        }
+      }
+      const n = continues ? prev!.n + 1 : 1;
+      counters.set(indent, { n, line: l.number });
+      for (const k of counters.keys()) if (k > indent) counters.delete(k);
+      enumNumbers.set(nd.from, n);
+    }
+  }
+
+  let skipUntil = -1; // nodes inside a replaced block are not decorated
+  let equationIndex = 0; // display equations seen so far, for numbering
+  for (const nd of nodes) {
+    if (nd.from < skipUntil) continue;
+    switch (nd.type) {
+      case 'heading': {
+        out.push(line(`tm-h tm-h${Math.min(nd.level, 6)}`).range(doc.lineAt(nd.from).from));
+        if (nd.to > nd.from) {
+          const active = touches(nd.from, nd.to);
+          out.push((active ? markerMark : hide).range(nd.from, nd.markTo));
+        }
+        break;
+      }
+      case 'strong':
+      case 'emph': {
+        const cls = nd.type === 'strong' ? 'tm-strong' : 'tm-emph';
+        out.push(mark(cls).range(nd.from, nd.to));
+        const active = touches(nd.from, nd.to);
+        out.push((active ? markerMark : hide).range(nd.from, nd.from + 1));
+        out.push((active ? markerMark : hide).range(nd.to - 1, nd.to));
+        break;
+      }
+      case 'raw': {
+        const active = touches(nd.from, nd.to);
+        out.push(mark('tm-inline-code').range(nd.from, nd.to));
+        if (!active && nd.to - nd.from > 2) {
+          out.push(hide.range(nd.from, nd.from + 1));
+          out.push(hide.range(nd.to - 1, nd.to));
+        }
+        break;
+      }
+      case 'codeblock': {
+        const active = touchesLines(nd.from, nd.to);
+        eachLine(nd.from, nd.to, (l, first, last) => {
+          let cls = 'tm-codeblock';
+          if (first) cls += ' tm-codeblock-first';
+          if (last) cls += ' tm-codeblock-last';
+          out.push(line(cls).range(l.from));
+        });
+        out.push(mark('tm-codeblock-text').range(nd.openTo, nd.closeFrom));
+        if (active) {
+          out.push(markerMark.range(nd.from, nd.openTo));
+          if (nd.closeFrom < nd.to) out.push(markerMark.range(nd.closeFrom, nd.to));
+        } else {
+          out.push(Decoration.replace({ widget: new LangWidget(nd.lang) }).range(nd.from, nd.openTo));
+          if (nd.closeFrom < nd.to) out.push(hide.range(nd.closeFrom, nd.to));
+        }
+        break;
+      }
+      case 'math': {
+        // Continue equation numbering across separately rendered snippets.
+        const src = nd.display ? `#counter(math.equation).update(${equationIndex++})\n${text.slice(nd.from, nd.to)}` : text.slice(nd.from, nd.to);
+        const block = nd.display && ownsLines(nd.from, nd.to);
+        const active = block ? touchesLines(nd.from, nd.to) : touches(nd.from, nd.to);
+        if (!active) {
+          if (block) {
+            const [a, b] = lineSpan(nd.from, nd.to);
+            out.push(Decoration.replace({ widget: new MathWidget(src, true, preamble, key, true), block: true }).range(a, b));
+            skipUntil = b;
+          } else {
+            out.push(Decoration.replace({ widget: new MathWidget(src, nd.display, preamble, key, false) }).range(nd.from, nd.to));
+            skipUntil = nd.to;
+          }
+        } else {
+          out.push(mark('tm-math-src').range(nd.from, nd.to));
+          if (block) {
+            // Live preview underneath while editing, like Obsidian.
+            const b = doc.lineAt(nd.to).to;
+            out.push(Decoration.widget({ widget: new BlockWidget(src, preamble, key, true), block: true, side: 1 }).range(b));
+          }
+        }
+        break;
+      }
+      case 'code': {
+        if (nd.kind === 'block') {
+          const src = text.slice(nd.from, nd.to);
+          const active = touchesLines(nd.from, nd.to);
+          if (!active) {
+            const [a, b] = lineSpan(nd.from, nd.to);
+            out.push(Decoration.replace({ widget: new BlockWidget(src, preamble, key, false), block: true }).range(a, b));
+            skipUntil = b;
+          } else {
+            eachLine(nd.from, nd.to, (l) => out.push(line('tm-code-line').range(l.from)));
+            out.push(mark('tm-code').range(nd.from, nd.to));
+            const b = doc.lineAt(nd.to).to;
+            out.push(Decoration.widget({ widget: new BlockWidget(src, preamble, key, true), block: true, side: 1 }).range(b));
+          }
+        } else if (nd.kind === 'rule') {
+          eachLine(nd.from, nd.to, (l) => out.push(line('tm-rule-line').range(l.from)));
+          out.push(mark('tm-code tm-rule').range(nd.from, nd.to));
+        } else {
+          out.push(mark('tm-code').range(nd.from, nd.to));
+        }
+        break;
+      }
+      case 'comment':
+        out.push(mark('tm-comment').range(nd.from, nd.to));
+        break;
+      case 'link':
+        out.push(Decoration.mark({ class: 'tm-link', attributes: { 'data-href': text.slice(nd.from, nd.to) } }).range(nd.from, nd.to));
+        break;
+      case 'label':
+        out.push(mark('tm-label').range(nd.from, nd.to));
+        break;
+      case 'ref':
+        out.push(mark('tm-ref').range(nd.from, nd.to));
+        break;
+      case 'list': {
+        const l = doc.lineAt(nd.from);
+        const indent = nd.from - l.from;
+        out.push(Decoration.line({ class: 'tm-list-line', attributes: { style: `--indent: ${indent}` } }).range(l.from));
+        const active = touches(nd.from, nd.to);
+        const num = enumNumbers.get(nd.from);
+        if (nd.kind === 'bullet' && !active) out.push(bullet.range(nd.from, nd.to));
+        else if (num !== undefined && !active) out.push(Decoration.replace({ widget: new NumberWidget(num) }).range(nd.from, nd.to));
+        else out.push(mark('tm-list-mark').range(nd.from, nd.to));
+        break;
+      }
+      case 'term': {
+        const active = touches(nd.from, nd.to);
+        out.push((active ? markerMark : hide).range(nd.from, nd.markTo));
+        out.push(mark('tm-strong').range(nd.markTo, nd.termTo));
+        if (!active) out.push(hide.range(nd.termTo, nd.to));
+        else out.push(markerMark.range(nd.termTo, nd.to));
+        break;
+      }
+      case 'escape':
+        if (!touches(nd.from, nd.to)) out.push(hide.range(nd.from, nd.from + 1));
+        else out.push(markerMark.range(nd.from, nd.from + 1));
+        break;
+      case 'linebreak':
+        out.push(mark('tm-linebreak').range(nd.from, nd.to));
+        break;
+    }
+  }
+  return Decoration.set(out, true);
+}
+
+export const livePreview = StateField.define<DecorationSet>({
+  create: (state) => build(state),
+  update(deco, tr) {
+    for (const e of tr.effects) {
+      if (e.is(refreshRender)) {
+        currentStyle = e.value;
+        return build(tr.state);
+      }
+    }
+    if (tr.docChanged || tr.selection) return build(tr.state);
+    return deco;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
+/** Cmd/Ctrl-click opens links. */
+export const linkClick = EditorView.domEventHandlers({
+  mousedown(e) {
+    const target = (e.target as HTMLElement).closest('.tm-link') as HTMLElement | null;
+    if (target && (e.metaKey || e.ctrlKey)) {
+      window.open(target.dataset.href, '_blank', 'noopener');
+      e.preventDefault();
+      return true;
+    }
+    return false;
+  },
+});
+
+/** Outline of headings, for the sidebar. */
+export function outline(doc: Text): { level: number; title: string; pos: number }[] {
+  const text = doc.toString();
+  return parse(text)
+    .filter((n): n is Extract<Node, { type: 'heading' }> => n.type === 'heading')
+    .map((h) => ({ level: h.level, title: text.slice(h.markTo, h.to).replace(/<[^>]+>\s*$/, '').trim(), pos: h.from }));
+}
