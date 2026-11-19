@@ -37,7 +37,15 @@ pnpm build      # static site in dist/
 | `src/editor/livePreview.ts` | CodeMirror decorations and widgets (the live preview) |
 | `src/editor/setup.ts` | Editor extensions, keymaps, list continuation |
 | `src/vault.ts` | Browser and folder storage backends |
-| `src/main.ts` | App shell: sidebar, palette, reading view, theme |
+| `src/main.ts` | Bootstrap: creates the editor and initialises the shell modules |
+| `src/app/state.ts` | Shared signals (vault, files, current note, …), storage, the editor view |
+| `src/app/notes.ts` | Open / create / rename / delete notes, autosave |
+| `src/app/sidebar.ts` | File tree, outline, tabs, collapse / mobile drawer |
+| `src/app/header.ts` | Title, breadcrumb, header actions, status bar |
+| `src/app/palette.ts` | Quick switcher and command palette |
+| `src/app/reading.ts` | Reading view, PDF export, render-style refresh |
+| `src/app/ui.ts` | Toasts and confirm dialog |
+| `src/styles/` | Design tokens (12-step OKLCH neutrals), shell, palette and editor styles |
 
 The Typst compiler WASM is ~28 MB (~11 MB gzipped) and fonts are fetched from
 jsDelivr on first use; the editor itself is ~120 KB gzipped.

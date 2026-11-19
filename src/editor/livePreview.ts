@@ -22,19 +22,29 @@ export const refreshRender = StateEffect.define<RenderStyle>();
 
 export function readRenderStyle(view: EditorView): RenderStyle {
   const cs = getComputedStyle(view.contentDOM);
-  const color = getComputedStyle(document.documentElement).getPropertyValue('--text-normal').trim() || '#dadada';
   return {
-    color: toHex(color),
+    color: toHex(getComputedStyle(view.contentDOM).color),
     size: parseFloat(cs.fontSize) || 16,
     width: view.contentDOM.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) || 700,
   };
 }
 
+let toHexCtx: CanvasRenderingContext2D | null = null;
+
+/**
+ * Any CSS color (including `oklch()`, which computed styles keep as-is) to an
+ * sRGB hex string, by painting one pixel and reading it back.
+ */
 function toHex(color: string): string {
-  if (color.startsWith('#')) return color;
-  const m = color.match(/\d+(\.\d+)?/g);
-  if (!m) return '#dadada';
-  return '#' + m.slice(0, 3).map((v) => Math.round(+v).toString(16).padStart(2, '0')).join('');
+  if (/^#[0-9a-f]{6}$/i.test(color)) return color;
+  toHexCtx ??= Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+  if (!toHexCtx) return '#dadada';
+  toHexCtx.clearRect(0, 0, 1, 1);
+  toHexCtx.fillStyle = '#dadada';
+  toHexCtx.fillStyle = color;
+  toHexCtx.fillRect(0, 0, 1, 1);
+  const [r, g, b] = toHexCtx.getImageData(0, 0, 1, 1).data;
+  return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
 }
 
 // ---------------------------------------------------------------- widgets

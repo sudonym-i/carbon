@@ -1,40 +1,52 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#18181b" />
     <title>TypeMD</title>
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%237c5cff'/><text x='16' y='23' font-family='Georgia,serif' font-size='20' fill='white' text-anchor='middle'>t</text></svg>" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%237c5cff'/><text x='16' y='23' font-family='Georgia,serif' font-size='20' fill='white' text-anchor='middle'>t</text></svg>" />
   </head>
   <body>
     <div class="app" id="app">
-      <nav class="ribbon">
-        <button class="icon-btn" data-action="toggle-sidebar" title="Toggle sidebar"></button>
-        <button class="icon-btn" data-action="switcher" title="Quick switcher (⌘O)"></button>
-        <button class="icon-btn" data-action="palette" title="Command palette (⌘P)"></button>
-        <div class="ribbon-spacer"></div>
-        <button class="icon-btn" data-action="open-folder" title="Open folder as vault"></button>
-        <button class="icon-btn" data-action="theme" title="Toggle light / dark"></button>
-      </nav>
+      <aside class="sidebar" id="sidebar" aria-label="Notes">
+        <div class="sidebar-inner">
+          <div class="sidebar-top">
+            <button class="icon-btn" data-action="toggle-sidebar" title="Hide sidebar"></button>
+            <div class="spacer"></div>
+            <button class="icon-btn" data-action="switcher" title="Quick switcher (⌘O)"></button>
+            <button class="icon-btn" data-action="palette" title="Command palette (⌘P)"></button>
+          </div>
 
-      <aside class="sidebar" id="sidebar">
-        <div class="sidebar-tabs">
-          <button class="tab active" data-tab="files" title="Files"></button>
-          <button class="tab" data-tab="outline" title="Outline"></button>
-          <div class="ribbon-spacer"></div>
-          <button class="icon-btn small" data-action="new-note" title="New note"></button>
+          <div class="sidebar-head">
+            <span class="vault-name" id="vault-name"></span>
+            <button class="icon-btn small" data-action="new-note" title="New note (⌘N)"></button>
+          </div>
+
+          <div class="segmented" role="tablist" aria-label="Sidebar view">
+            <button role="tab" class="active" data-tab="files" aria-selected="true" aria-controls="panel-files">Files</button>
+            <button role="tab" data-tab="outline" aria-selected="false" aria-controls="panel-outline" tabindex="-1">Outline</button>
+          </div>
+
+          <div class="panel" id="panel-files" role="tabpanel" aria-label="Files"></div>
+          <div class="panel hidden" id="panel-outline" role="tabpanel" aria-label="Outline"></div>
+
+          <div class="sidebar-foot">
+            <button class="text-btn" data-action="open-folder" title="Open folder as vault">Open folder</button>
+            <div class="spacer"></div>
+            <button class="icon-btn" data-action="theme" title="Toggle light / dark" aria-label="Toggle light / dark"></button>
+          </div>
         </div>
-        <div class="vault-name" id="vault-name"></div>
-        <div class="panel" id="panel-files"></div>
-        <div class="panel hidden" id="panel-outline"></div>
       </aside>
+      <div class="scrim" data-action="toggle-sidebar" aria-hidden="true"></div>
 
       <main class="workspace">
-        <header class="view-header">
-          <span class="breadcrumb" id="breadcrumb"></span>
+        <header class="view-header" id="view-header">
+          <button class="icon-btn header-sidebar-btn" data-action="toggle-sidebar" title="Show sidebar"></button>
+          <nav class="breadcrumb" id="breadcrumb" aria-label="Folder"></nav>
           <input class="title-input" id="title" spellcheck="false" aria-label="Note title" />
-          <div class="ribbon-spacer"></div>
-          <button class="icon-btn" data-action="reading" title="Toggle reading view (⌘E)"></button>
+          <div class="spacer"></div>
+          <button class="icon-btn" data-action="reading" title="Reading view (⌘E)"></button>
           <button class="icon-btn" data-action="export" title="Export PDF"></button>
         </header>
         <div class="view-content">
@@ -42,19 +54,29 @@
           <div class="reading-host hidden" id="reading"></div>
         </div>
         <footer class="status-bar">
-          <span id="status-typst">Typst loading…</span>
-          <span id="status-save"></span>
+          <span class="status-save" id="status-save" aria-live="polite"></span>
           <span id="status-words"></span>
+          <span class="status-typst" id="status-typst" data-state="loading"><i class="dot"></i><span class="status-typst-label"></span></span>
         </footer>
       </main>
     </div>
 
-    <div class="modal-backdrop hidden" id="palette">
-      <div class="modal">
-        <input class="modal-input" id="palette-input" spellcheck="false" />
-        <div class="modal-list" id="palette-list"></div>
+    <div class="palette-backdrop hidden" id="palette">
+      <div class="palette" role="dialog" aria-modal="true" aria-label="Command palette">
+        <label class="palette-search">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="palette-input" spellcheck="false" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" />
+        </label>
+        <div class="palette-list" id="palette-list" role="listbox"></div>
+        <div class="palette-foot" aria-hidden="true">
+          <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
+          <span><kbd>↵</kbd> open</span>
+          <span><kbd>esc</kbd> close</span>
+        </div>
       </div>
     </div>
+
+    <div class="toasts" id="toasts"></div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>
