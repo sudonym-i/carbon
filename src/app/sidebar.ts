@@ -4,7 +4,7 @@ import { outline } from '../editor/livePreview';
 import { icons } from '../icons';
 import { $, h, icon } from './dom';
 import { openNote } from './notes';
-import { current, displayName, editorState, files, reading, vault, view } from './state';
+import { current, displayName, editorState, files, reading, view } from './state';
 
 const mobile = window.matchMedia('(max-width: 720px)');
 
@@ -129,7 +129,5 @@ export function initSidebar() {
   files.subscribe(renderFiles);
   current.subscribe(renderFiles);
   editorState.subscribe(renderOutline);
-  vault.subscribe((v) => ($('#vault-name').textContent = v.name));
-  $('#vault-name').textContent = vault.get().name;
   mobile.addEventListener('change', () => $('#app').classList.remove('sidebar-open'));
 }

@@ -5,7 +5,7 @@
  */
 import type { EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
-import { BrowserVault, Vault } from '../vault';
+import type { Vault } from '../vault';
 
 export interface Signal<T> {
   get(): T;
@@ -33,14 +33,21 @@ export function signal<T>(initial: T): Signal<T> {
 export const store = {
   get(k: string) {
     try {
-      return localStorage.getItem(`typemd:${k}`);
+      return localStorage.getItem(`carbon:${k}`);
     } catch {
       return null;
     }
   },
   set(k: string, v: string) {
     try {
-      localStorage.setItem(`typemd:${k}`, v);
+      localStorage.setItem(`carbon:${k}`, v);
+    } catch {
+      /* ignore */
+    }
+  },
+  remove(k: string) {
+    try {
+      localStorage.removeItem(`carbon:${k}`);
     } catch {
       /* ignore */
     }
@@ -49,9 +56,24 @@ export const store = {
 
 export type TypstStatus = 'loading' | 'ready' | 'failed';
 
-export const vault = signal<Vault>(new BrowserVault());
+/** The open folder or file; null shows the start screen. */
+export const vault = signal<Vault | null>(null);
+export function requireVault(): Vault {
+  const v = vault.get();
+  if (!v) throw new Error('No folder is open');
+  return v;
+}
+/** Store key scoped to the open vault (tabs and last note are per folder). */
+export const vaultKey = (k: string) => `${k}:${vault.get()?.root ?? ''}`;
 export const files = signal<string[]>([]);
 export const current = signal<string | null>(null);
+/** Open tabs; `path` is null for an empty "New tab". */
+export interface Tab {
+  id: number;
+  path: string | null;
+}
+export const tabs = signal<Tab[]>([]);
+export const activeTab = signal<number>(0);
 export const reading = signal(false);
 /** Latest editor state of the open note (drives outline and word count). */
 export const editorState = signal<EditorState | null>(null);

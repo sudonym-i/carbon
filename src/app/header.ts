@@ -1,47 +1,36 @@
-/** View header (breadcrumb, title, actions) and status bar. */
-import { $, h } from './dom';
-import { renameCurrent } from './notes';
-import { current, dirOf, displayName, editorState, reading, saveStatus, typstStatus, view } from './state';
+/** Per-note controls (reading view, export, empty-tab state) and status bar. */
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { $ } from './dom';
+import { current, displayName, editorState, reading, saveStatus, typstStatus, vault } from './state';
 import { icons } from '../icons';
 
-function renderBreadcrumb(path: string | null) {
-  const parts = path ? dirOf(path).split('/').filter(Boolean) : [];
-  $('#breadcrumb').replaceChildren(...parts.flatMap((p) => [h('span', { class: 'crumb' }, p), h('span', { class: 'crumb-sep', 'aria-hidden': 'true' }, '›')]));
-}
-
 export function initHeader() {
-  const title = $<HTMLInputElement>('#title');
-  current.subscribe((path) => {
-    title.value = path ? displayName(path) : '';
-    renderBreadcrumb(path);
-  });
-  title.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      view().focus();
-    } else if (e.key === 'Escape') {
-      const path = current.get();
-      title.value = path ? displayName(path) : '';
-      view().focus();
-    }
-  });
-  title.addEventListener('blur', async () => {
-    title.value = await renameCurrent(title.value);
-  });
+  const applyNote = (path: string | null) => {
+    $('[data-action="reading"]').toggleAttribute('disabled', !path);
+    $('[data-action="export"]').toggleAttribute('disabled', !path);
+    $('.view-content').classList.toggle('empty', !path);
+  };
+  current.subscribe(applyNote);
+
+  // Window title: "Note — Folder", or just "Carbon" on the start screen.
+  const applyTitle = () => {
+    const v = vault.get();
+    const note = current.get();
+    const title = !v ? 'Carbon' : note && v.kind === 'folder' ? `${displayName(note)} — ${v.name}` : v.name;
+    document.title = title;
+    getCurrentWindow().setTitle(title).catch(() => {});
+  };
+  vault.subscribe(applyTitle);
+  current.subscribe(applyTitle);
+  // Also apply the starting state: restoring into an empty tab keeps `current` null.
+  applyNote(current.get());
 
   const readBtn = $('[data-action="reading"]');
   reading.subscribe((on) => {
     readBtn.innerHTML = on ? icons.pencil : icons.book;
-    readBtn.title = on ? 'Back to editing (⌘E)' : 'Reading view (⌘E)';
+    readBtn.title = on ? 'Back to editing (⌘E)' : 'Preview (⌘E)';
     readBtn.setAttribute('aria-pressed', String(on));
   });
-
-  // Hairline under the header only once content has scrolled beneath it.
-  const header = $('#view-header');
-  const onScroll = (e: Event) => header.classList.toggle('scrolled', (e.target as HTMLElement).scrollTop > 4);
-  view().scrollDOM.addEventListener('scroll', onScroll, { passive: true });
-  $('#reading').addEventListener('scroll', onScroll, { passive: true });
-  reading.subscribe((on) => header.classList.toggle('scrolled', (on ? $('#reading') : view().scrollDOM).scrollTop > 4));
 }
 
 export function initStatusBar() {
@@ -56,10 +45,11 @@ export function initStatusBar() {
 
   const words = $('#status-words');
   editorState.subscribe((state) => {
-    if (!state) return (words.textContent = '');
+    if (!state) return ((words.textContent = ''), (words.title = ''));
     const text = state.doc.toString();
     const n = text.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
-    words.textContent = `${n.toLocaleString()} words · ${text.length.toLocaleString()} characters`;
+    words.textContent = `${n.toLocaleString()} ${n === 1 ? 'word' : 'words'}`;
+    words.title = `${text.length.toLocaleString()} characters`;
   });
 
   const typst = $('#status-typst');
@@ -67,7 +57,7 @@ export function initStatusBar() {
   const apply = (s: keyof typeof labels) => {
     typst.dataset.state = s;
     typst.title = labels[s];
-    typst.querySelector('.status-typst-label')!.textContent = s === 'ready' ? 'Typst' : labels[s];
+    typst.querySelector('.status-typst-label')!.textContent = labels[s];
   };
   typstStatus.subscribe(apply);
   apply(typstStatus.get());

@@ -1,27 +1,59 @@
 /** Quick switcher (⌘O) and command palette (⌘P). */
 import { icons } from '../icons';
-import { BrowserVault } from '../vault';
+import { baseName, vaultRef } from '../vault';
 import { $, h, icon } from './dom';
-import { createNote, deleteCurrent, focusEditor, loadVault, newNote, openNote } from './notes';
-import { doExport, toggleReading } from './reading';
+import { insertImage } from './images';
+import { openLookup } from './lookup';
+import { closeTab, createNote, deleteCurrent, focusEditor, newNote, newTab, openNote, startRename } from './notes';
+import { openExportDialog, openTemplatePicker, toggleReading } from './reading';
+import { openSettings } from './settings';
 import { showTab, toggleSidebar } from './sidebar';
-import { displayName, files } from './state';
+import { displayName, files, reading, vault, view } from './state';
 import { toggleTheme } from './theme';
-import { openFolder } from './vaults';
+import { toast } from './ui';
+import { clearOutputs, interrupt, restartKernel } from '../python/run';
+import { runAllCommand, runCellCommand } from '../python/status';
+import { closeVault, openFile, openFolder, openRecent, recent, revealInFinder } from './vaults';
 
 type Item = { label: string; icon: string; group?: string; hint?: string; keys?: string; create?: boolean; run: () => void };
 
-const commands: Item[] = [
+const staticCommands: Item[] = [
   { group: 'Note', label: 'New note', icon: icons.compose, keys: '⌘N', run: newNote },
-  { group: 'Note', label: 'Export current note to PDF', icon: icons.download, run: doExport },
+  { group: 'Note', label: 'Insert image…', icon: icons.image, keys: '⌘⇧I', run: insertImage },
+  { group: 'Note', label: 'Export current note to PDF…', icon: icons.download, run: openExportDialog },
+  { group: 'Note', label: 'Choose PDF template…', icon: icons.file, run: openTemplatePicker },
+  { group: 'Note', label: 'Rename current note', icon: icons.pencil, run: () => startRename() },
   { group: 'Note', label: 'Delete current note', icon: icons.trash, run: deleteCurrent },
-  { group: 'View', label: 'Toggle reading view', icon: icons.book, keys: '⌘E', run: toggleReading },
+  { group: 'Typst', label: 'Search Typst reference', icon: icons.lookup, keys: '⌘K', run: () => openLookup() },
+  { group: 'Typst', label: 'Typst settings (page, text, numbering…)', icon: icons.sliders, keys: '⌘,', run: openSettings },
+  { group: 'Python', label: 'Run cell', icon: icons.play, keys: '⇧↩', run: () => runCellCommand(view()) || toast('Put the cursor in a ```python block first.', { title: 'No cell here' }) },
+  { group: 'Python', label: 'Run all cells', icon: icons.playAll, keys: '⌘⇧↩', run: () => runAllCommand(view()) || toast('This note has no ```python blocks.', { title: 'No cells' }) },
+  { group: 'Python', label: 'Interrupt kernel', icon: icons.stop, run: interrupt },
+  { group: 'Python', label: 'Restart kernel', icon: icons.refresh, run: restartKernel },
+  { group: 'Python', label: 'Clear all outputs', icon: icons.trash, run: () => clearOutputs(view()) },
+  { group: 'Python', label: 'Install Python packages…', icon: icons.download, run: () => openSettings('packages') },
+  { group: 'Python', label: 'Python interpreter…', icon: icons.python, run: () => openSettings('python') },
+  { group: 'View', label: 'New tab', icon: icons.plus, run: newTab },
+  { group: 'View', label: 'Close tab', icon: icons.x, run: () => closeTab() },
+  { group: 'View', label: 'Toggle preview (as exported to PDF)', icon: icons.book, keys: '⌘E', run: toggleReading },
   { group: 'View', label: 'Toggle light / dark theme', icon: icons.contrast, run: toggleTheme },
-  { group: 'View', label: 'Toggle sidebar', icon: icons.sidebar, run: toggleSidebar },
+  { group: 'View', label: 'Toggle sidebar', icon: icons.sidebar, keys: '⌘B', run: toggleSidebar },
   { group: 'View', label: 'Show outline', icon: icons.outline, run: () => showTab('outline') },
-  { group: 'Vault', label: 'Open folder as vault', icon: icons.folderOpen, run: openFolder },
-  { group: 'Vault', label: 'Use browser vault', icon: icons.database, run: () => loadVault(new BrowserVault()) },
+  { group: 'Folder', label: 'Open folder…', icon: icons.folderOpen, keys: '⌘⇧O', run: openFolder },
+  { group: 'Folder', label: 'Open file…', icon: icons.file, run: openFile },
+  { group: 'Folder', label: 'Reveal in Finder', icon: icons.folder, run: revealInFinder },
+  { group: 'Folder', label: 'Close folder', icon: icons.x, run: closeVault },
 ];
+
+/** Static commands plus one "Open recent" entry per remembered folder / file. */
+function commands(): Item[] {
+  const open = vault.get();
+  const recents: Item[] = recent
+    .get()
+    .filter((r) => !open || r.path !== vaultRef(open).path)
+    .map((r) => ({ group: 'Open recent', label: baseName(r.path).replace(/\.typ$/, ''), hint: r.path, icon: r.kind === 'folder' ? icons.folder : icons.file, run: () => openRecent(r) }));
+  return [...staticCommands, ...recents];
+}
 
 /** Subsequence match; returns the matched character indices, or null. */
 export function fuzzy(q: string, s: string): number[] | null {
@@ -61,7 +93,7 @@ let index = 0;
 const input = () => $<HTMLInputElement>('#palette-input');
 
 function source(q: string): Item[] {
-  if (mode === 'commands') return commands.filter((c) => fuzzy(q, c.label));
+  if (mode === 'commands') return commands().filter((c) => fuzzy(q, c.label));
   const list: Item[] = files
     .get()
     .filter((f) => fuzzy(q, f))

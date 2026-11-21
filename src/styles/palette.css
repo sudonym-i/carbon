@@ -14,7 +14,7 @@
   display: flex;
   flex-direction: column;
   max-height: min(460px, 70vh);
-  background: var(--bg-subtle);
+  background: var(--bg-popover);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-pop);
   overflow: hidden;
@@ -88,7 +88,7 @@
 }
 .palette-label mark {
   background: none;
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 600;
 }
 .palette-hint {
@@ -128,7 +128,7 @@
 .palette-foot kbd {
   min-width: 18px;
   height: 18px;
-  font-size: 10px;
+  font-size: 11.5px;
 }
 @media (max-width: 720px) {
   .palette-backdrop {

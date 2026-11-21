@@ -4,6 +4,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { search, searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { livePreview, linkClick } from './livePreview';
+import { runAllCommand, runCellCommand, runs } from '../python/status';
 
 /** Wrap the selection in a marker (`*bold*`), or unwrap it if already wrapped. */
 function toggleWrap(marker: string) {
@@ -69,10 +70,10 @@ export function editorExtensions(onChange: (state: EditorState, docChanged: bool
     EditorState.languageData.of(() => [{ closeBrackets: { brackets: ['(', '[', '{', '$'] } }]),
     placeholder('Start writing Typst…'),
     keymap.of([
+      { key: 'Shift-Enter', run: runCellCommand },
+      { key: 'Mod-Shift-Enter', run: runAllCommand },
       { key: 'Enter', run: continueList },
-      { key: 'Mod-b', run: toggleWrap('*') },
       { key: 'Mod-i', run: toggleWrap('_') },
-      { key: 'Mod-`', run: toggleWrap('`') },
       { key: 'Mod-m', run: toggleWrap('$') },
       ...closeBracketsKeymap,
       ...searchKeymap,
@@ -80,6 +81,7 @@ export function editorExtensions(onChange: (state: EditorState, docChanged: bool
       ...defaultKeymap,
       indentWithTab,
     ]),
+    runs,
     livePreview,
     linkClick,
     EditorView.updateListener.of((u) => {

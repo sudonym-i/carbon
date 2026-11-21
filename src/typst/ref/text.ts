@@ -1,0 +1,101 @@
+/** Text functions (typst.app/docs/reference/text). */
+import type { RefEntry } from './types.ts';
+
+const T = 'reference/text/';
+const C = 'Text';
+
+export const text: RefEntry[] = [
+  {
+    name: '#text', kind: 'function', category: C, sig: 'text(..params)[body]  /  #set text(..)',
+    desc: 'Styles text. Usually applied document-wide with `#set text(...)`; also takes a positional size or color: `#text(14pt, red)[...]`.',
+    params: [
+      'font: str | array = "Libertinus Serif" — a font family or a fallback list, e.g. `("Inter", "Noto Sans")`',
+      'size: length = 11pt — font size',
+      'fill: color | gradient | tiling = luma(0%) — text color',
+      'weight: int | str = "regular" — "thin", "light", "regular", "medium", "bold", "black" or 100–900',
+      'style: str = "normal" — "normal", "italic" or "oblique"',
+      'stretch: ratio = 100% — condensed / expanded faces',
+      'lang: str = "en" — ISO 639 language code; affects hyphenation, quotes, "Figure" supplement',
+      'region: none | str — ISO 3166 region, e.g. "GB"',
+      'hyphenate: auto | bool = auto — follows `par.justify` by default',
+      'tracking: length = 0pt — letter spacing',
+      'spacing: relative = 100% — word spacing',
+      'baseline: length = 0pt — shift text up or down',
+      'stroke: none | stroke — outline the glyphs',
+      'top-edge / bottom-edge: length | str — "cap-height", "x-height", "ascender", "baseline", "descender", "bounds"',
+      'fallback: bool = true — use other fonts for missing glyphs',
+      'ligatures / discretionary-ligatures / historical-ligatures: bool',
+      'number-type: auto | "lining" | "old-style"',
+      'number-width: auto | "proportional" | "tabular"',
+      'slashed-zero / fractions / kerning: bool',
+      'features: array | dictionary — raw OpenType features, e.g. `(ss01: 1)`',
+      'dir: auto | direction — ltr / rtl',
+      'overhang: bool = true — hanging punctuation',
+      'costs: dictionary — (hyphenation, runt, widow, orphan) penalties as ratios',
+    ],
+    notes: ['Carbon\'s built-in compiler has Typst\'s default fonts: Libertinus Serif, New Computer Modern (+ Math) and DejaVu Sans Mono. Fonts installed on your system are not visible to it.'],
+    example: '#set text(font: "New Computer Modern", size: 11pt, lang: "en")\n#text(fill: red, weight: "bold")[Warning] and #text(8pt)[small print], #text(tracking: 2pt)[SPACED].',
+    tags: 'font size color colour weight bold italic language typeface family fontsize textcolor',
+    see: ['#par', 'Change the document font', 'Colors'], doc: T + 'text/',
+  },
+  {
+    name: '#strong / #emph', kind: 'function', category: C, sig: 'strong(delta: 300)[body]  /  emph[body]',
+    desc: 'Bold and italic as functions — the same as `*…*` and `_…_` markup, but usable inside words or in code. `strong.delta` sets how much heavier.',
+    example: '#strong[un]believable, #emph[very] _good_. #show strong: set text(fill: maroon)\n*Now maroon.*',
+    tags: 'bold italic emphasis textbf textit', see: ['*strong*', '_emphasis_'], doc: 'reference/model/strong/',
+  },
+  {
+    name: '#underline / #overline / #strike', kind: 'function', category: C, sig: 'underline(stroke, offset, extent, evade, background)[body]',
+    desc: 'Lines under, over or through text. The same parameters work for all three.',
+    params: ['stroke: auto | stroke — line thickness and color', 'offset: auto | length — distance from the baseline', 'extent: length — extend the line beyond the text', 'evade: bool = true — gaps around descenders (underline/overline)', 'background: bool = false — draw behind the text'],
+    example: '#underline[under], #underline(stroke: 1.5pt + red, offset: 2pt)[thick], #overline[over], #strike[struck], #strike(stroke: blue)[blue]',
+    tags: 'decoration strikethrough line through underline ul', see: ['#highlight', '#link'], doc: T + 'underline/',
+  },
+  {
+    name: '#highlight', kind: 'function', category: C, sig: 'highlight(fill, stroke, radius, extent, top-edge, bottom-edge)[body]',
+    desc: 'Mark text with a background color.',
+    params: ['fill: color = rgb("#fffd11a1")', 'stroke: stroke | dictionary', 'radius: relative | dictionary', 'extent: length — extend beyond the text'],
+    example: 'Normal, #highlight[marked], #highlight(fill: aqua.lighten(50%), radius: 2pt, extent: 1pt)[rounded aqua].',
+    tags: 'marker background mark color', doc: T + 'highlight/',
+  },
+  {
+    name: '#smallcaps / #upper / #lower', kind: 'function', category: C, sig: 'smallcaps(all: false)[..]  upper(..)  lower(..)',
+    desc: 'Letter case. `smallcaps` uses the font\'s small capitals (`all: true` also lowers capitals); `upper` / `lower` change the characters themselves.',
+    example: '#smallcaps[Small Caps], #upper[shout], #lower[QUIET], #upper("string too")',
+    tags: 'case uppercase lowercase capitals textsc', doc: T + 'smallcaps/',
+  },
+  {
+    name: '#sub / #super', kind: 'function', category: C, sig: 'sub[..]  super[..]',
+    desc: 'Sub- and superscript in text, outside math. Uses the font\'s dedicated glyphs when available (`typographic: true`).',
+    params: ['typographic: bool = true', 'baseline: length — shift when synthesized', 'size: length — size when synthesized'],
+    example: 'H#sub[2]O, x#super[2], 1#super[st] place, footnote mark#super[\\*]',
+    tags: 'subscript superscript ordinal', see: ['Sub- and superscripts'], doc: T + 'sub/',
+  },
+  {
+    name: '#raw', kind: 'function', category: C, sig: 'raw(text, block, lang, align, syntaxes, theme, tab-size)',
+    desc: 'Raw (verbatim) text. Backtick markup creates it; the function is useful from code. Lines are available as `raw.line` elements for styling.',
+    params: ['block: bool = false — display as a block', 'lang: none | str — language for highlighting: "rust", "python", "typ", "js"…', 'align: alignment = start', 'theme: auto | none | str | bytes — a .tmTheme file, or none to disable highlighting colors', 'tab-size: int = 2', 'syntaxes: str | bytes | array — extra .sublime-syntax files'],
+    notes: ['Change the code font with `#show raw: set text(font: "DejaVu Sans Mono")`.'],
+    example: '#show raw: set text(font: "DejaVu Sans Mono", size: 0.9em)\n#raw("print(1 + 1)", lang: "python", block: true)\n#raw("let x = 1;", lang: "rust")',
+    tags: 'code monospace listing verbatim highlight syntax', see: ['`raw`', 'Styled code blocks'], doc: T + 'raw/',
+  },
+  {
+    name: '#lorem', kind: 'function', category: C, sig: 'lorem(words)',
+    desc: 'Lorem ipsum placeholder text with the given number of words.',
+    example: '#lorem(20)',
+    tags: 'placeholder dummy lipsum filler blind text', doc: T + 'lorem/',
+  },
+  {
+    name: '#smartquote', kind: 'function', category: C, sig: 'smartquote(double, enabled, alternative, quotes)  /  #set smartquote(..)',
+    desc: 'Controls the conversion of straight quotes to curly ones. Quote style follows `text.lang`; `quotes` sets custom pairs.',
+    params: ['enabled: bool = true', 'alternative: bool = false — alternative style for the language', 'quotes: auto | str | array | dictionary — e.g. "«»" or (single: ("‹", "›"), double: "«»")'],
+    example: '"English quotes" #text(lang: "de")["Deutsche"] #text(lang: "fr")["Français"]\n#set smartquote(enabled: false)\n"straight"',
+    tags: 'quotes curly guillemets apostrophe', see: ['Shorthands (markup)'], doc: T + 'smartquote/',
+  },
+  {
+    name: '#linebreak / #parbreak', kind: 'function', category: C, sig: 'linebreak(justify: false)  /  parbreak()',
+    desc: '`linebreak` forces a line break (`\\` in markup); `justify: true` stretches the broken line. `parbreak` starts a new paragraph (a blank line in markup).',
+    example: '#set par(justify: true)\nA long line that ends here #linebreak(justify: true) and continues.#parbreak()New paragraph.',
+    tags: 'newline break paragraph br', see: ['Line break \\'], doc: T + 'linebreak/',
+  },
+];

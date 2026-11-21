@@ -1,69 +1,203 @@
-/* ------------------------------------------------------------ layout */
+/* ------------------------------------------------------------ layout
+ * Two floating cards on a darker backdrop: a collapsible sidebar on the left
+ * (navigation, tools, note tree) and the document on the right (tabs, note,
+ * status).
+ */
 .app {
-  display: grid;
-  grid-template-columns: var(--sidebar-w) 1fr;
+  --gap: 8px;
+  --sidebar-inset: 8px;
+  display: flex;
+  gap: var(--gap);
   height: 100vh;
   height: 100dvh;
-  transition: grid-template-columns var(--dur) var(--ease-out);
-}
-.app.sidebar-collapsed {
-  grid-template-columns: 0 1fr;
+  padding: var(--gap);
+  background: var(--bg-shell);
 }
 .scrim {
   display: none;
 }
 
-/* ------------------------------------------------------------ sidebar */
+/* macOS app: the backdrop between the cards (and under the title bar, which
+ * overlays the content) is the window's vibrancy material, lightly tinted.
+ * The traffic lights sit in the sidebar's top row (trafficLightPosition in
+ * src-tauri/tauri.conf.json), so that row and the tab bar make room for them. */
+html.vibrancy,
+html.vibrancy body {
+  background: transparent;
+}
+html.vibrancy .app {
+  --traffic-lights: 88px; /* right edge of the zoom button plus breathing room, from the window edge */
+  background: color-mix(in srgb, var(--bg-shell) 30%, transparent);
+}
+/* Line the document card up with the sidebar card so both header rows share
+ * the traffic lights' centre line. */
+html.vibrancy .workspace,
+html.vibrancy .start {
+  margin-top: var(--sidebar-inset);
+}
+html.vibrancy .sidebar-top {
+  padding-left: calc(var(--traffic-lights) - var(--gap) - var(--sidebar-inset) + var(--space-2));
+}
+html.vibrancy .app.sidebar-collapsed .tabbar {
+  padding-left: calc(var(--traffic-lights) - var(--gap) + var(--space-2));
+}
+
+/* ------------------------------------------------------------ sidebar card */
 .sidebar {
-  background: var(--bg-subtle);
-  min-width: 0;
+  flex-shrink: 0;
+  width: var(--sidebar-w);
+  /* Extra breathing room so the card floats clear of the window edges. */
+  margin: var(--sidebar-inset);
+  min-height: 0;
   overflow: hidden;
+  background: var(--bg-sidebar);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 0 0 1px var(--border);
+  transition:
+    width var(--dur) var(--ease-out),
+    margin var(--dur) var(--ease-out),
+    opacity var(--dur) var(--ease-out);
+}
+/* Collapsing slides the card away and lets the document take the space. */
+.app.sidebar-collapsed .sidebar {
+  width: 0;
+  margin-left: 0;
+  margin-right: calc(-1 * var(--gap));
+  opacity: 0;
+  box-shadow: none;
 }
 .sidebar-inner {
   width: var(--sidebar-w);
   height: 100%;
   display: flex;
   flex-direction: column;
-  transition: opacity var(--dur) var(--ease-out);
 }
 .app.sidebar-collapsed .sidebar-inner {
-  opacity: 0;
   visibility: hidden;
 }
 .sidebar-top {
   display: flex;
   align-items: center;
   gap: 2px;
-  height: var(--header-h);
-  padding: 0 var(--space-2) 0 var(--space-3);
+  height: 48px;
+  padding: 0 var(--space-2);
   flex-shrink: 0;
 }
-.sidebar-head {
+.sidebar .segmented {
+  margin: 0 var(--space-3) var(--space-2);
+}
+.sidebar .segmented [role='tab'] {
+  height: 28px;
+  font-size: var(--text-sm);
+}
+.sidebar-foot {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
+  gap: 2px;
+  padding: var(--space-2);
+  flex-shrink: 0;
 }
-.vault-name {
+
+/* ------------------------------------------------------------ document card */
+.workspace {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-app);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+/* ------------------------------------------------------------ tab strip */
+.tabbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  height: 48px;
+  padding: 0 var(--space-2);
+  flex-shrink: 0;
+}
+/* Only needed to bring the sidebar back. */
+.tabbar-sidebar-btn {
+  display: none;
+}
+.app.sidebar-collapsed .tabbar-sidebar-btn {
+  display: inline-grid;
+}
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+}
+.tab {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  /* A fixed width gives the strip its intrinsic size; tabs shrink when crowded. */
+  flex: 0 1 auto;
+  width: 200px;
+  min-width: 72px;
+  height: 34px;
+  padding: 0 var(--space-1) 0 var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--text-faint);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.tab:hover {
+  background: var(--bg-hover);
+  color: var(--text-muted);
+}
+.tab.active {
+  background: var(--bg-selected);
+  color: var(--text);
+}
+.tab:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.tab-rename {
   flex: 1;
   min-width: 0;
-  font-weight: 600;
+  height: 24px;
+  margin-left: -4px;
+  padding: 0 4px;
+  border: none;
+  outline: none;
+  border-radius: var(--radius-sm);
+  background: var(--bg-element);
+  box-shadow: 0 0 0 1px var(--border-strong), 0 0 0 3px var(--accent-soft);
   color: var(--text);
-  white-space: nowrap;
+  font: inherit;
+}
+.tab-title {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* "New note" shows on hover / focus of the sidebar, like Linear's section actions. */
-.sidebar-head .icon-btn {
+/* Close button shows on the active tab and on hover. */
+.tab-close {
   opacity: 0;
-  transition: opacity var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
 }
-.sidebar:hover .sidebar-head .icon-btn,
-.sidebar-head .icon-btn:focus-visible {
+.tab.active .tab-close,
+.tab:hover .tab-close,
+.tab-close:focus-visible {
   opacity: 1;
 }
 @media (hover: none) {
-  .sidebar-head .icon-btn {
+  .tab-close {
     opacity: 1;
   }
 }
@@ -102,14 +236,14 @@
 }
 .segmented [role='tab'].active {
   color: var(--text);
-  background: var(--bg-app);
-  box-shadow: 0 1px 2px oklch(0 0 0 / 0.12), 0 0 0 1px var(--border);
+  background: var(--bg-popover);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 0 0 1px var(--border);
 }
 
 .panel {
   flex: 1;
   overflow-y: auto;
-  padding: var(--space-1) var(--space-2) var(--space-3);
+  padding: var(--space-1) var(--space-3) var(--space-3);
 }
 
 /* Tree rows: files, folders and outline headings share one look. */
@@ -120,6 +254,7 @@
   gap: var(--space-2);
   width: 100%;
   height: var(--row-h);
+  margin-bottom: 1px;
   padding: 0 var(--space-2);
   border: none;
   background: none;
@@ -157,11 +292,10 @@
   font-weight: 500;
 }
 .tree-item.active .ic {
-  color: var(--accent);
+  color: var(--text-muted);
 }
 .tree-folder {
   color: var(--text-muted);
-  font-weight: 500;
   cursor: default;
 }
 .tree-children {
@@ -184,84 +318,7 @@
   color: var(--text-faint);
 }
 
-.sidebar-foot {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: var(--space-2);
-  flex-shrink: 0;
-}
-
-/* ------------------------------------------------------------ workspace */
-.workspace {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  background: var(--bg-app);
-}
-.view-header {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: var(--header-h);
-  padding: 0 var(--space-3);
-  flex-shrink: 0;
-  box-shadow: 0 1px 0 transparent;
-  transition: box-shadow var(--dur) var(--ease-out);
-}
-.view-header.scrolled {
-  box-shadow: 0 1px 0 var(--border);
-}
-.header-sidebar-btn {
-  display: none;
-  margin-right: var(--space-1);
-}
-.app.sidebar-collapsed .header-sidebar-btn {
-  display: inline-grid;
-}
-.breadcrumb {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  color: var(--text-faint);
-  white-space: nowrap;
-}
-.breadcrumb:not(:empty) {
-  padding-left: 6px;
-}
-.crumb-sep {
-  padding: 0 4px;
-  color: var(--gray-8);
-}
-.title-input {
-  flex: 0 1 auto;
-  min-width: 60px;
-  max-width: 50%;
-  height: 28px;
-  border: none;
-  outline: none;
-  background: none;
-  color: var(--text);
-  font-weight: 500;
-  padding: 0 6px;
-  border-radius: var(--radius);
-  field-sizing: content;
-  text-overflow: ellipsis;
-  transition:
-    background-color var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out);
-}
-.title-input:hover {
-  background: var(--bg-hover);
-}
-.title-input:focus {
-  background: var(--bg-app);
-  box-shadow: 0 0 0 1px var(--border-strong), 0 0 0 3px var(--accent-soft);
-}
+/* ------------------------------------------------------------ note area */
 .view-content {
   flex: 1;
   min-height: 0;
@@ -274,11 +331,326 @@
   overflow: hidden;
 }
 
+/* ------------------------------------------------------------ empty tab
+ * Shown instead of the editor while a "New tab" has no note in it. */
+.empty-tab {
+  position: absolute;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding-bottom: 10vh;
+}
+.view-content.empty .empty-tab {
+  display: flex;
+}
+.view-content.empty .editor-host,
+.view-content.empty .reading-host {
+  visibility: hidden;
+}
+.empty-tab-link {
+  padding: var(--space-1) var(--space-2);
+  border: none;
+  background: none;
+  border-radius: var(--radius);
+  color: var(--accent-text);
+  font-size: var(--text-md);
+}
+.empty-tab-link svg {
+  display: none;
+}
+.empty-tab-link span {
+  color: var(--text-faint);
+}
+.empty-tab-link:hover {
+  background: var(--accent-soft);
+}
+
+
+/* ------------------------------------------------------------ start screen */
+.app.no-vault > :not(.start) {
+  display: none;
+}
+.start {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4, 24px) 16px 10vh;
+  overflow-y: auto;
+  background: var(--bg-app);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 0 0 1px var(--border);
+}
+.start[hidden] {
+  display: none;
+}
+.start-card {
+  width: min(440px, 100%);
+}
+.start-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 34px;
+  font-weight: 500;
+  color: var(--text);
+}
+.start-sub {
+  margin: 6px 0 20px;
+  color: var(--text-muted);
+}
+.start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.start-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.start-actions .ic svg {
+  width: 16px;
+  height: 16px;
+}
+.start-recent {
+  margin-top: 32px;
+}
+.start-recent h2 {
+  margin: 0 0 6px;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--text-faint);
+}
+.start-recent ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.start-recent li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.start-recent li .icon-btn {
+  opacity: 0;
+}
+.start-recent li:hover .icon-btn,
+.start-recent li .icon-btn:focus-visible {
+  opacity: 1;
+}
+.start-item {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+.start-item:hover {
+  background: var(--bg-hover);
+}
+.start-item .ic {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.start-item .ic svg {
+  width: 16px;
+  height: 16px;
+}
+.start-name {
+  flex-shrink: 0;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.start-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+}
+
 /* ------------------------------------------------------------ reading view */
 .reading-host {
-  overflow-y: auto;
-  padding: 48px 32px 30vh;
+  display: flex;
+  flex-direction: column;
 }
+.reading-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: var(--space-1) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+.reading-count {
+  margin-right: auto;
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+.reading-template-chev svg {
+  transform: rotate(90deg);
+}
+/* Pages sit on a slightly darker desk. */
+.reading-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 32px 24px 64px;
+  background: color-mix(in srgb, var(--bg-subtle) 70%, var(--bg-app));
+  transition: opacity var(--dur) var(--ease-out);
+}
+.reading-body.busy {
+  opacity: 0.55;
+}
+
+/* Page preview: each page as a sheet of paper, always white like the PDF. */
+.paper-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+.paper-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 28px;
+  animation: fade-in var(--dur) var(--ease-out);
+}
+.paper {
+  position: relative;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 2px 4px rgb(0 0 0 / 0.08), 0 12px 32px -8px rgb(0 0 0 / 0.25);
+}
+.paper > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: hidden;
+}
+.paper-num {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  translate: -50% 6px;
+  font-size: 11px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Template picker */
+.tpl-picker {
+  position: absolute;
+  top: 48px;
+  left: var(--space-4);
+  right: var(--space-4);
+  max-width: 760px;
+  max-height: calc(100% - 64px);
+  overflow-y: auto;
+  z-index: 20;
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--bg-popover);
+  box-shadow: var(--shadow-pop);
+  animation: fade-in var(--dur-fast) var(--ease-out);
+}
+.tpl-picker-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: var(--space-3);
+  font-weight: 600;
+}
+.tpl-picker-head span {
+  font-weight: 400;
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+}
+.tpl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--space-3);
+}
+.tpl-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+.tpl-card:hover {
+  background: var(--bg-hover);
+}
+.tpl-card[aria-selected='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.tpl-thumb {
+  display: grid;
+  place-items: center;
+  height: 150px;
+  margin-bottom: var(--space-2);
+  overflow: hidden;
+}
+.tpl-thumb svg {
+  max-width: 100%;
+  max-height: 150px;
+  width: auto;
+  height: 150px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.1), 0 2px 6px rgb(0 0 0 / 0.15);
+  overflow: hidden;
+}
+.tpl-thumb.loading::after {
+  content: '';
+  width: 70%;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--bg-hover);
+  animation: tpl-pulse 1.2s ease-in-out infinite alternate;
+}
+@keyframes tpl-pulse {
+  to {
+    opacity: 0.4;
+  }
+}
+.tpl-thumb-error {
+  font-size: var(--text-xs);
+  color: var(--danger);
+}
+.tpl-name {
+  font-size: var(--text-sm);
+}
+.tpl-desc {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-faint);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tpl-thumb.loading::after {
+    animation: none;
+  }
+}
+
 .reading-page {
   max-width: 700px;
   margin: 0 auto;
@@ -296,7 +668,7 @@
 }
 .callout-error {
   background: var(--danger-soft);
-  border-color: color-mix(in oklch, var(--danger) 35%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
 }
 .callout-title {
   font-weight: 600;
@@ -317,7 +689,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-4);
-  height: 26px;
+  height: 30px;
   padding: 0 var(--space-4);
   flex-shrink: 0;
   font-size: var(--text-xs);
@@ -347,8 +719,9 @@
 .status-typst[data-state='loading'] .dot {
   animation: pulse 1.2s ease-in-out infinite;
 }
-.status-typst[data-state='ready'] .dot {
-  background: var(--success);
+/* Only worth showing while loading or after a failure. */
+.status-typst[data-state='ready'] {
+  display: none;
 }
 .status-typst[data-state='failed'] {
   color: var(--danger);
@@ -376,7 +749,7 @@
   gap: var(--space-2);
   width: min(360px, calc(100vw - 32px));
   padding: 10px 8px 10px 12px;
-  background: var(--bg-subtle);
+  background: var(--bg-popover);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-pop);
   animation: toast-in var(--dur) var(--ease-out);
@@ -415,7 +788,7 @@
   padding: var(--space-6);
   border: none;
   border-radius: var(--radius-lg);
-  background: var(--bg-subtle);
+  background: var(--bg-popover);
   color: var(--text);
   box-shadow: var(--shadow-pop);
 }
@@ -428,8 +801,9 @@
 }
 .dialog-title {
   margin: 0 0 var(--space-2);
-  font-size: var(--text-md);
-  font-weight: 600;
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 500;
 }
 .dialog-body {
   margin: 0 0 var(--space-6);
@@ -440,6 +814,47 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
+}
+
+/* Export dialog: template grid between the intro and the actions. */
+.dialog.export-dialog {
+  width: min(760px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: var(--space-6) var(--space-6) var(--space-4);
+}
+.export-dialog form {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 48px - var(--space-6) - var(--space-4));
+}
+.export-dialog .dialog-body {
+  margin-bottom: var(--space-4);
+}
+.export-dialog .tpl-grid {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 calc(-1 * var(--space-2));
+  padding: var(--space-1) var(--space-2) var(--space-4);
+}
+.export-dialog .dialog-actions {
+  align-items: center;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+.export-chosen-desc {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+}
+@media (max-width: 560px) {
+  .export-chosen-desc {
+    display: none;
+  }
 }
 
 /* ------------------------------------------------------------ motion */
@@ -483,24 +898,33 @@
 
 /* ------------------------------------------------------------ small screens */
 @media (max-width: 720px) {
-  .app,
-  .app.sidebar-collapsed {
-    grid-template-columns: 1fr;
+  .app {
+    padding: 0;
   }
-  .sidebar {
+  .workspace {
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .tabbar-sidebar-btn,
+  .app.sidebar-collapsed .tabbar-sidebar-btn {
+    display: inline-grid;
+  }
+  /* The sidebar becomes a drawer over the document. */
+  .sidebar,
+  .app.sidebar-collapsed .sidebar {
     position: fixed;
-    inset: 0 auto 0 0;
+    inset: var(--gap) auto var(--gap) var(--gap);
     z-index: 50;
     width: min(var(--sidebar-w), 85vw);
+    margin: 0;
+    opacity: 1;
     box-shadow: var(--shadow-pop);
-    transform: translateX(-105%);
+    transform: translateX(calc(-100% - 2 * var(--gap)));
     transition: transform var(--dur) var(--ease-out);
   }
-  .sidebar-inner {
-    width: 100%;
-  }
+  .sidebar-inner,
   .app.sidebar-collapsed .sidebar-inner {
-    opacity: 1;
+    width: 100%;
     visibility: visible;
   }
   .app.sidebar-open .sidebar {
@@ -519,17 +943,6 @@
   .app.sidebar-open .scrim {
     opacity: 1;
     pointer-events: auto;
-  }
-  .header-sidebar-btn,
-  .app.sidebar-collapsed .header-sidebar-btn {
-    display: inline-grid;
-  }
-  .breadcrumb {
-    display: none;
-  }
-  .title-input {
-    max-width: none;
-    flex: 1;
   }
   .status-bar #status-words {
     display: none;

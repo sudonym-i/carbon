@@ -1,18 +1,21 @@
 /*
- * Design tokens. Neutrals follow a Radix-style 12-step scale:
+ * Design tokens, themed after a dark Obsidian theme. Neutrals use a 12-step scale:
  *  1 app bg · 2 subtle bg · 3 element · 4 hover · 5 selected
  *  6 border · 7 strong border · 8 focus/outline
  *  9 faint text · 10 · 11 muted text · 12 text
  * Regions are separated by background steps; shadows only on floating layers.
  */
 :root {
-  --font-ui: 'Inter var', 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-text: 'Iowan Old Style', 'Charter', 'Source Serif 4', Georgia, ui-serif, serif;
-  --font-mono: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, Consolas, monospace;
+  /* A bookish serif everywhere: UI, body copy and headings. */
+  --font-display: 'CMU Serif', 'Latin Modern Roman', 'Computer Modern', Georgia, 'Times New Roman', serif;
+  --font-ui: var(--font-display);
+  --font-text: var(--font-display);
+  --font-mono: 'CMU Typewriter Text', 'Latin Modern Mono', ui-monospace, Menlo, monospace;
 
-  --text-xs: 12px;
-  --text-sm: 13px;
-  --text-md: 15px;
+  /* CMU Serif has a small x-height, so UI sizes run a little large. */
+  --text-xs: 13.5px;
+  --text-sm: 15px;
+  --text-md: 17px;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -25,9 +28,9 @@
   --radius-md: 8px;
   --radius-lg: 12px;
 
-  --row-h: 28px;
+  --row-h: 32px;
   --header-h: 44px;
-  --sidebar-w: 248px;
+  --sidebar-w: 280px;
 
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --dur-fast: 120ms;
@@ -41,76 +44,88 @@
   }
 }
 
-/* ------------------------------------------------------------ dark */
+/* ------------------------------------------------------------ dark
+ * Neutral charcoal after an Obsidian theme (a shade darker), rose accent. */
 :root,
 :root[data-theme='dark'] {
-  --gray-1: oklch(0.18 0.004 286);
-  --gray-2: oklch(0.205 0.005 286);
-  --gray-3: oklch(0.235 0.006 286);
-  --gray-4: oklch(0.26 0.007 286);
-  --gray-5: oklch(0.29 0.008 286);
-  --gray-6: oklch(0.32 0.008 286);
-  --gray-7: oklch(0.37 0.009 286);
-  --gray-8: oklch(0.46 0.01 286);
-  --gray-9: oklch(0.56 0.01 286);
-  --gray-10: oklch(0.62 0.01 286);
-  --gray-11: oklch(0.74 0.008 286);
-  --gray-12: oklch(0.93 0.004 286);
+  --gray-1: #1b1b1b;
+  --gray-2: #202020;
+  --gray-3: #262626;
+  --gray-4: #2b2b2b;
+  --gray-5: #333333;
+  --gray-6: #333333;
+  --gray-7: #404040;
+  --gray-8: #5a5a5a;
+  --gray-9: #8a8a8a;
+  --gray-10: #9e9e9e;
+  --gray-11: #cfcfcf;
+  --gray-12: #ececec;
 
-  --accent: oklch(0.7 0.16 290);
-  --accent-hover: oklch(0.76 0.14 290);
-  --accent-soft: oklch(0.7 0.16 290 / 0.16);
-  --accent-contrast: oklch(0.18 0.03 290);
-  --danger: oklch(0.68 0.19 25);
-  --danger-soft: oklch(0.68 0.19 25 / 0.14);
-  --success: oklch(0.74 0.15 155);
-  --warning: oklch(0.8 0.14 80);
+  --accent: #e06c75;
+  --accent-hover: #e8838b;
+  --accent-text: #ec7d85;
+  --accent-soft: rgb(224 108 117 / 0.16);
+  --accent-contrast: #fff;
+  --link: #8fb4f0;
+  --danger: #ec7e7e;
+  --danger-soft: #3c0e0e;
+  --danger-fill: #b83a3a;
+  --success: #55bf50;
+  --warning: #db9300;
 
-  --selection: oklch(0.7 0.16 290 / 0.3);
-  --search-match: oklch(0.85 0.16 95 / 0.25);
-  --overlay: oklch(0.1 0 0 / 0.55);
-  --shadow-pop: 0 0 0 1px oklch(1 0 0 / 0.06), 0 16px 48px -8px oklch(0 0 0 / 0.6), 0 4px 12px oklch(0 0 0 / 0.3);
+  --bg-shell: #121212;
+  --bg-popover: #262626;
+  --selection: rgb(224 108 117 / 0.28);
+  --search-match: rgb(219 147 0 / 0.3);
+  --overlay: rgb(0 0 0 / 0.55);
+  --hairline: rgb(255 255 255 / 0.1);
+  --shadow-pop: 0 0 0 1px rgb(255 255 255 / 0.1), 0 10px 15px -3px rgb(0 0 0 / 0.4), 0 4px 6px -4px rgb(0 0 0 / 0.4);
   color-scheme: dark;
 }
 
-/* ------------------------------------------------------------ light */
+/* ------------------------------------------------------------ light
+ * Neutral paper, near-black text, the same rose accent deepened for contrast. */
 :root[data-theme='light'] {
-  --gray-1: oklch(0.995 0.001 286);
-  --gray-2: oklch(0.975 0.002 286);
-  --gray-3: oklch(0.955 0.003 286);
-  --gray-4: oklch(0.935 0.004 286);
-  --gray-5: oklch(0.912 0.005 286);
-  --gray-6: oklch(0.89 0.005 286);
-  --gray-7: oklch(0.85 0.006 286);
-  --gray-8: oklch(0.76 0.008 286);
-  --gray-9: oklch(0.62 0.01 286);
-  --gray-10: oklch(0.56 0.01 286);
-  --gray-11: oklch(0.47 0.01 286);
-  --gray-12: oklch(0.22 0.008 286);
+  --gray-1: #fcfcfc;
+  --gray-2: #f7f7f7;
+  --gray-3: #f1f1f1;
+  --gray-4: #ececec;
+  --gray-5: #e3e3e3;
+  --gray-6: #e3e3e3;
+  --gray-7: #cfcfcf;
+  --gray-8: #b0b0b0;
+  --gray-9: #878787;
+  --gray-10: #6b6b6b;
+  --gray-11: #4f4f4f;
+  --gray-12: #111111;
 
-  --accent: oklch(0.54 0.2 290);
-  --accent-hover: oklch(0.48 0.2 290);
-  --accent-soft: oklch(0.54 0.2 290 / 0.1);
-  --accent-contrast: oklch(0.99 0 0);
-  --danger: oklch(0.56 0.2 25);
-  --danger-soft: oklch(0.56 0.2 25 / 0.1);
-  --success: oklch(0.58 0.15 155);
-  --warning: oklch(0.7 0.15 70);
+  --accent: #d0505c;
+  --accent-hover: #b43f4b;
+  --accent-text: #b43f4b;
+  --accent-soft: rgb(208 80 92 / 0.12);
+  --accent-contrast: #fff;
+  --link: #184f95;
+  --danger: #c43c3c;
+  --danger-soft: #fbe7e7;
+  --danger-fill: #c43c3c;
+  --success: #1e9e3c;
+  --warning: #b27400;
 
-  --selection: oklch(0.54 0.2 290 / 0.18);
-  --search-match: oklch(0.85 0.17 95 / 0.45);
-  --overlay: oklch(0.2 0.01 286 / 0.25);
-  --shadow-pop: 0 0 0 1px oklch(0.2 0.01 286 / 0.08), 0 16px 48px -8px oklch(0.2 0.01 286 / 0.22), 0 4px 12px oklch(0.2 0.01 286 / 0.08);
+  --bg-shell: #ececec;
+  --bg-popover: #fff;
+  --selection: rgb(208 80 92 / 0.2);
+  --search-match: rgb(255 208 20 / 0.45);
+  --overlay: rgb(11 11 11 / 0.2);
+  --hairline: rgb(11 11 11 / 0.1);
+  --shadow-pop: 0 0 0 1px rgb(11 11 11 / 0.1), 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
   color-scheme: light;
 }
 
 /* Before the theme script runs, follow the OS. */
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) {
-    --gray-1: oklch(0.995 0.001 286);
-    --gray-2: oklch(0.975 0.002 286);
-    --gray-11: oklch(0.47 0.01 286);
-    --gray-12: oklch(0.22 0.008 286);
+    --gray-1: #fcfcfc;
+    --gray-12: #111111;
     color-scheme: light;
   }
 }
@@ -118,16 +133,17 @@
 /* ------------------------------------------------------------ semantic */
 :root {
   --bg-app: var(--gray-1);
+  --bg-sidebar: var(--gray-1);
   --bg-subtle: var(--gray-2);
   --bg-element: var(--gray-3);
   --bg-hover: var(--gray-4);
   --bg-selected: var(--gray-5);
   --bg-code: var(--gray-3);
-  --border: var(--gray-6);
+  --border: var(--hairline);
   --border-strong: var(--gray-7);
   --text: var(--gray-12);
+  --text-body: var(--gray-11);
   --text-muted: var(--gray-11);
   --text-faint: var(--gray-9);
-  --link: var(--accent);
-  --focus-ring: 0 0 0 2px var(--bg-app), 0 0 0 4px color-mix(in oklch, var(--accent) 70%, transparent);
+  --focus-ring: 0 0 0 1px var(--bg-app), 0 0 0 3px color-mix(in srgb, var(--link) 70%, transparent);
 }

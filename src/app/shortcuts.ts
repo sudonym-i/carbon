@@ -1,21 +1,31 @@
 /** Global keyboard shortcuts and `data-action` button wiring. */
 import { icons } from '../icons';
-import { newNote } from './notes';
+import { insertImage } from './images';
+import { toggleLookup } from './lookup';
+import { closeTab, newNote, newTab } from './notes';
 import { openPalette } from './palette';
-import { doExport, toggleReading } from './reading';
+import { openExportDialog, showPages, toggleReading } from './reading';
+import { openSettings } from './settings';
 import { toggleSidebar } from './sidebar';
+import { vault } from './state';
 import { theme, toggleTheme } from './theme';
-import { openFolder } from './vaults';
+import { openFile, openFolder } from './vaults';
 
 const actions: Record<string, () => void> = {
   'toggle-sidebar': toggleSidebar,
   switcher: () => openPalette('files'),
   palette: () => openPalette('commands'),
   'open-folder': openFolder,
+  'open-file': openFile,
   theme: toggleTheme,
   'new-note': newNote,
+  'new-tab': newTab,
+  'close-tab': () => closeTab(),
   reading: toggleReading,
-  export: doExport,
+  export: openExportDialog,
+  lookup: () => toggleLookup(),
+  settings: openSettings,
+  'insert-image': insertImage,
 };
 
 const actionIcons: Record<string, string> = {
@@ -23,9 +33,14 @@ const actionIcons: Record<string, string> = {
   switcher: icons.search,
   palette: icons.command,
   'open-folder': icons.folderOpen,
+  'open-file': icons.file,
   'new-note': icons.compose,
+  'new-tab': icons.plus,
   reading: icons.book,
   export: icons.download,
+  lookup: icons.lookup,
+  settings: icons.sliders,
+  'insert-image': icons.image,
 };
 
 export function initShortcuts() {
@@ -48,10 +63,21 @@ export function initShortcuts() {
       const mod = e.metaKey || e.ctrlKey;
       if (!mod || e.altKey) return;
       const k = e.key.toLowerCase();
-      if (k === 'o') openPalette('files');
+      if (k === 'o' && e.shiftKey) openFolder();
+      else if (!vault.get()) {
+        // Start screen: only opening things and the palette make sense.
+        if (k === 'o') openFile();
+        else if (k === 'p') openPalette('commands');
+        else return;
+      } else if (k === 'o') openPalette('files');
       else if (k === 'p') openPalette('commands');
       else if (k === 'e' && !e.shiftKey) toggleReading();
+      else if (k === 'e' && e.shiftKey) showPages();
       else if (k === 'n' && !e.shiftKey) newNote();
+      else if (k === 'b' && !e.shiftKey) toggleSidebar();
+      else if (k === 'k' && !e.shiftKey) toggleLookup();
+      else if (k === 'i' && e.shiftKey) insertImage();
+      else if (k === ',') openSettings();
       else return;
       e.preventDefault();
       e.stopPropagation();

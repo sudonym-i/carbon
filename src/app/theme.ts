@@ -1,4 +1,5 @@
 /** Light / dark theme. Follows the system until the user picks one. */
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { refreshStyle } from './reading';
 import { signal, store } from './state';
 
@@ -19,6 +20,8 @@ export function initTheme() {
     document.documentElement.dataset.theme = t;
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(document.body).backgroundColor);
     refreshStyle();
+    // The window's vibrancy material follows the native appearance; keep it in step.
+    if (document.documentElement.classList.contains('vibrancy')) getCurrentWindow().setTheme(t).catch(() => {});
   };
   theme.subscribe(apply);
   media.addEventListener('change', () => {

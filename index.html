@@ -3,24 +3,21 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#18181b" />
-    <title>TypeMD</title>
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%237c5cff'/><text x='16' y='23' font-family='Georgia,serif' font-size='20' fill='white' text-anchor='middle'>t</text></svg>" />
+    <meta name="theme-color" content="#1b1b1b" />
+    <title>Carbon</title>
+    <link rel="icon" type="image/png" href="/assets/favicon.png" />
   </head>
   <body>
-    <div class="app" id="app">
+    <div class="app" id="app" data-tauri-drag-region>
+      <!-- Floating sidebar card: navigation, tools and the note tree. -->
       <aside class="sidebar" id="sidebar" aria-label="Notes">
         <div class="sidebar-inner">
-          <div class="sidebar-top">
-            <button class="icon-btn" data-action="toggle-sidebar" title="Hide sidebar"></button>
-            <div class="spacer"></div>
+          <div class="sidebar-top" data-tauri-drag-region>
+            <button class="icon-btn" data-action="toggle-sidebar" title="Hide sidebar (⌘B)"></button>
+            <div class="spacer" data-tauri-drag-region></div>
             <button class="icon-btn" data-action="switcher" title="Quick switcher (⌘O)"></button>
             <button class="icon-btn" data-action="palette" title="Command palette (⌘P)"></button>
-          </div>
-
-          <div class="sidebar-head">
-            <span class="vault-name" id="vault-name"></span>
-            <button class="icon-btn small" data-action="new-note" title="New note (⌘N)"></button>
+            <button class="icon-btn" data-action="lookup" title="Typst lookup (⌘K)" aria-pressed="false"></button>
           </div>
 
           <div class="segmented" role="tablist" aria-label="Sidebar view">
@@ -32,26 +29,35 @@
           <div class="panel hidden" id="panel-outline" role="tabpanel" aria-label="Outline"></div>
 
           <div class="sidebar-foot">
-            <button class="text-btn" data-action="open-folder" title="Open folder as vault">Open folder</button>
-            <div class="spacer"></div>
+            <button class="icon-btn" data-action="settings" title="Typst settings (⌘,)"></button>
             <button class="icon-btn" data-action="theme" title="Toggle light / dark" aria-label="Toggle light / dark"></button>
           </div>
         </div>
       </aside>
       <div class="scrim" data-action="toggle-sidebar" aria-hidden="true"></div>
 
+      <!-- Start screen: shown while no folder or file is open (src/app/start.ts). -->
+      <section class="start" id="start" data-tauri-drag-region hidden aria-label="Open a folder or file"></section>
+
+      <!-- Document card: tabs, the note, status. -->
       <main class="workspace">
-        <header class="view-header" id="view-header">
-          <button class="icon-btn header-sidebar-btn" data-action="toggle-sidebar" title="Show sidebar"></button>
-          <nav class="breadcrumb" id="breadcrumb" aria-label="Folder"></nav>
-          <input class="title-input" id="title" spellcheck="false" aria-label="Note title" />
-          <div class="spacer"></div>
-          <button class="icon-btn" data-action="reading" title="Reading view (⌘E)"></button>
-          <button class="icon-btn" data-action="export" title="Export PDF"></button>
-        </header>
+        <div class="tabbar" data-tauri-drag-region>
+          <button class="icon-btn tabbar-sidebar-btn" data-action="toggle-sidebar" title="Show sidebar (⌘B)"></button>
+          <div class="tabs" id="tabs" role="tablist" aria-label="Open notes"></div>
+          <button class="icon-btn small tab-new" data-action="new-tab" title="New tab"></button>
+          <div class="spacer" data-tauri-drag-region></div>
+          <button class="icon-btn" data-action="insert-image" title="Insert image (⌘⇧I)"></button>
+          <button class="icon-btn" data-action="reading" title="Preview (⌘E)"></button>
+          <button class="icon-btn" data-action="export" title="Export PDF…"></button>
+        </div>
         <div class="view-content">
           <div class="editor-host" id="editor"></div>
           <div class="reading-host hidden" id="reading"></div>
+          <div class="empty-tab" id="empty-tab">
+            <button class="empty-tab-link" data-action="new-note">Create new note <span>(⌘N)</span></button>
+            <button class="empty-tab-link" data-action="switcher">Go to file <span>(⌘O)</span></button>
+            <button class="empty-tab-link" data-action="close-tab">Close</button>
+          </div>
         </div>
         <footer class="status-bar">
           <span class="status-save" id="status-save" aria-live="polite"></span>

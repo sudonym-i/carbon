@@ -1,20 +1,32 @@
+// macOS app window: transparent with vibrancy behind the cards (see shell.css).
+if ('__TAURI_INTERNALS__' in window && /Mac/.test(navigator.platform)) document.documentElement.classList.add('vibrancy');
+
+import './styles/fonts.css';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/shell.css';
 import './styles/palette.css';
 import './styles/editor.css';
+import './styles/lookup.css';
+import './styles/settings.css';
 import { EditorView } from '@codemirror/view';
 import { readRenderStyle } from './editor/livePreview';
 import { renderMath } from './typst/render';
 import { $ } from './app/dom';
 import { initHeader, initStatusBar } from './app/header';
-import { loadVault } from './app/notes';
+import { initImages } from './app/images';
+import { initLookup, lookupOpen } from './app/lookup';
 import { initPalette } from './app/palette';
 import { initReading, refreshStyle } from './app/reading';
+import { initSettings } from './app/settings';
+import { initPython } from './python/run';
 import { initShortcuts } from './app/shortcuts';
 import { initSidebar } from './app/sidebar';
-import { setView, typstStatus, vault } from './app/state';
+import { initTabs } from './app/tabs';
+import { setView, typstStatus } from './app/state';
+import { initStart } from './app/start';
 import { initTheme } from './app/theme';
+import { initVaults } from './app/vaults';
 
 const view = new EditorView({ parent: $('#editor') });
 setView(view);
@@ -22,10 +34,18 @@ setView(view);
 initReading();
 initTheme();
 initSidebar();
+initTabs();
 initHeader();
 initStatusBar();
 initPalette();
 initShortcuts();
+initSettings();
+initPython();
+initLookup();
+initStart();
+initImages();
+// Docking the lookup drawer narrows the editor; re-render at the new width.
+lookupOpen.subscribe(() => setTimeout(refreshStyle, 220));
 
 let resizeTimer: number | undefined;
 window.addEventListener('resize', () => {
@@ -36,4 +56,4 @@ window.addEventListener('resize', () => {
 // Report when the Typst compiler is ready (first render triggers loading).
 renderMath('$x$', readRenderStyle(view), '').then((r) => typstStatus.set('svg' in r ? 'ready' : 'failed'));
 
-loadVault(vault.get());
+initVaults();

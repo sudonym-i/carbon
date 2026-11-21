@@ -1,16 +1,22 @@
-/** Opening, creating, renaming and deleting notes; autosave. */
-import { EditorState } from '@codemirror/state';
+/** Opening, creating, renaming and deleting notes; autosave; watching the folder. */
+import { EditorState, type TransactionSpec } from '@codemirror/state';
+import { watch, type UnwatchFn } from '@tauri-apps/plugin-fs';
 import { editorExtensions } from '../editor/setup';
-import { Vault } from '../vault';
-import { current, dirOf, displayName, editorState, files, saveStatus, store, vault, view } from './state';
+import { imagePaste } from './images';
+import { invalidateAsset, setAssetLoader, setNoteDir } from '../typst/render';
+import { FileVault, Vault } from '../vault';
+import { activeTab, current, dirOf, displayName, editorState, files, requireVault, saveStatus, store, Tab, tabs, vault, vaultKey, view } from './state';
 import { confirmDialog, toast } from './ui';
 
 const states = new Map<string, EditorState>(); // keeps undo history & cursor per note
+/** What Carbon last wrote to / read from each file, to tell our own writes from outside edits. */
+const known = new Map<string, string>();
 let saveTimer: number | undefined;
 let pendingSave: { path: string; content: string } | null = null;
+let applyingExternal = false;
 
 function newState(doc: string) {
-  return EditorState.create({ doc, extensions: editorExtensions(onEditorChange) });
+  return EditorState.create({ doc, extensions: [editorExtensions(onEditorChange), imagePaste] });
 }
 
 function onEditorChange(state: EditorState, docChanged: boolean) {
@@ -18,28 +24,54 @@ function onEditorChange(state: EditorState, docChanged: boolean) {
   if (path) states.set(path, state);
   if (!docChanged || !path) return;
   editorState.set(state);
+  if (applyingExternal) return; // the change came from disk; nothing to save
   pendingSave = { path, content: state.doc.toString() };
   saveStatus.set('Saving…');
   clearTimeout(saveTimer);
   saveTimer = window.setTimeout(flushSave, 400);
 }
 
+async function write(path: string, content: string) {
+  known.set(path, content);
+  await requireVault().write(path, content);
+}
+
 async function flushSave() {
   clearTimeout(saveTimer);
   const job = pendingSave;
   pendingSave = null;
-  if (!job) return;
+  if (!job || !vault.get()) return;
   try {
-    await vault.get().write(job.path, job.content);
+    await write(job.path, job.content);
     saveStatus.set('Saved');
   } catch (e) {
     saveStatus.set('Save failed');
-    toast((e as Error).message, { kind: 'error', title: 'Could not save note' });
+    toast(String((e as Error).message ?? e), { kind: 'error', title: 'Could not save note' });
   }
 }
 
 async function refreshFiles() {
-  files.set(await vault.get().list());
+  const v = vault.get();
+  files.set(v ? await v.list() : []);
+}
+
+/** Notes can only be created, renamed or deleted in a folder. */
+function needsFolder(action: string): boolean {
+  if (!(vault.get() instanceof FileVault)) return false;
+  toast(`Open a folder to ${action}.`, { title: 'Single file open' });
+  return true;
+}
+
+/** Start renaming the current note in its tab (set by tabs.ts). */
+export let startRename = () => {};
+export function setStartRename(fn: () => void) {
+  startRename = fn;
+}
+
+/** Re-render Typst output after a vault file changed (set by reading.ts). */
+let refreshAssets = () => {};
+export function setRefreshAssets(fn: () => void) {
+  refreshAssets = fn;
 }
 
 /** Focus the editor unless the reading view is showing (set by reading.ts). */
@@ -48,38 +80,160 @@ export function setFocusEditor(fn: () => void) {
   focusEditor = fn;
 }
 
-export async function openNote(path: string) {
+/** Editor state of an open note (the live one for the current note). */
+export function noteState(path: string): EditorState | null {
+  return path === current.get() ? view().state : (states.get(path) ?? null);
+}
+
+/**
+ * Apply a transaction to an open note, whether or not it is the one showing
+ * (used by Python cells finishing in the background). Returns false when the
+ * note is no longer open.
+ */
+export function updateNote(path: string, spec: (state: EditorState) => TransactionSpec | null): boolean {
+  if (path === current.get()) {
+    const s = spec(view().state);
+    if (s) view().dispatch(s);
+    return true;
+  }
+  const state = states.get(path);
+  if (!state) return false;
+  const s = spec(state);
+  if (!s) return true;
+  const tr = state.update(s);
+  states.set(path, tr.state);
+  if (tr.docChanged) {
+    write(path, tr.state.doc.toString()).catch((e) => toast(String((e as Error).message ?? e), { kind: 'error', title: 'Could not save note' }));
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------- tabs
+
+let nextTabId = 1;
+const makeTab = (path: string | null): Tab => ({ id: nextTabId++, path });
+
+function saveTabs() {
+  const list = tabs.get();
+  store.set(vaultKey('tabs'), JSON.stringify({ paths: list.map((t) => t.path), active: list.findIndex((t) => t.id === activeTab.get()) }));
+}
+
+/** Show a note (or nothing, for an empty tab) in the editor. */
+async function show(path: string | null) {
   if (pendingSave) await flushSave();
+  saveStatus.set('');
+  if (path === null) {
+    current.set(null);
+    editorState.set(null);
+    return;
+  }
   let state = states.get(path);
   if (!state) {
-    state = newState(await vault.get().read(path));
+    const text = await requireVault().read(path);
+    known.set(path, text);
+    state = newState(text);
     states.set(path, state);
   }
-  store.set('last', path);
+  store.set(vaultKey('last'), path);
+  // Before setState: widgets render right away and resolve images against it.
+  setNoteDir(dirOf(path));
   view().setState(state);
-  saveStatus.set('');
   current.set(path);
   editorState.set(state);
+}
+
+/** Open a note in the active tab, or switch to the tab that already shows it. */
+export async function openNote(path: string) {
+  const list = tabs.get();
+  const existing = list.find((t) => t.path === path);
+  if (existing) activeTab.set(existing.id);
+  else if (!list.some((t) => t.id === activeTab.get())) {
+    const t = makeTab(path);
+    tabs.set([...list, t]);
+    activeTab.set(t.id);
+  } else tabs.set(list.map((t) => (t.id === activeTab.get() ? { ...t, path } : t)));
+  saveTabs();
+  try {
+    await show(path);
+  } catch (e) {
+    toast(String((e as Error).message ?? e), { kind: 'error', title: `Could not open “${displayName(path)}”` });
+    return;
+  }
   focusEditor();
 }
 
+export async function activateTab(id: number) {
+  const tab = tabs.get().find((t) => t.id === id);
+  if (!tab) return;
+  activeTab.set(id);
+  saveTabs();
+  await show(tab.path);
+  if (tab.path) focusEditor();
+}
+
+/** Open an empty tab next to the active one. */
+export async function newTab() {
+  if (!vault.get()) return;
+  const list = tabs.get();
+  const i = list.findIndex((t) => t.id === activeTab.get());
+  const t = makeTab(null);
+  tabs.set([...list.slice(0, i + 1), t, ...list.slice(i + 1)]);
+  await activateTab(t.id);
+}
+
+/** Close a tab (the active one by default); closing the last leaves an empty tab. */
+export async function closeTab(id = activeTab.get()) {
+  const list = tabs.get();
+  const i = list.findIndex((t) => t.id === id);
+  if (i < 0) return;
+  const rest = list.filter((t) => t.id !== id);
+  if (!rest.length) rest.push(makeTab(null));
+  tabs.set(rest);
+  if (id === activeTab.get()) await activateTab(rest[Math.min(i, rest.length - 1)].id);
+  else saveTabs();
+}
+
+function restoreTabs(list: string[]): boolean {
+  try {
+    const saved = JSON.parse(store.get(vaultKey('tabs')) ?? 'null') as { paths: (string | null)[]; active: number } | null;
+    if (!saved?.paths?.length) return false;
+    const seen = new Set<string>();
+    const restored: Tab[] = [];
+    saved.paths.forEach((p, i) => {
+      if (p !== null && (!list.includes(p) || seen.has(p))) return;
+      if (p !== null) seen.add(p);
+      const t = makeTab(p);
+      restored.push(t);
+      if (i === saved.active) activeTab.set(t.id);
+    });
+    if (!restored.length) return false;
+    tabs.set(restored);
+    if (!restored.some((t) => t.id === activeTab.get())) activeTab.set(restored[0].id);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function createNote(name: string) {
+  if (!vault.get() || needsFolder('create notes')) return '';
   const path = `${name.replace(/[\\:*?"<>|]/g, '')}.typ`;
-  await vault.get().write(path, `= ${displayName(path)}\n\n`);
+  if (!files.get().includes(path)) await write(path, `= ${displayName(path)}\n\n`);
   await refreshFiles();
   await openNote(path);
   return path;
 }
 
 export async function newNote() {
+  if (!vault.get() || needsFolder('create notes')) return;
   const list = files.get();
   let n = 0;
   let name = 'Untitled';
   while (list.includes(`${name}.typ`)) name = `Untitled ${++n}`;
+  // A new note gets its own tab, unless the current tab is empty.
+  if (current.get()) await newTab();
   await createNote(name);
-  const title = document.querySelector<HTMLInputElement>('#title')!;
-  title.focus();
-  title.select();
+  startRename();
 }
 
 /** Returns the name the note ended up with (unchanged if the rename was rejected). */
@@ -88,19 +242,35 @@ export async function renameCurrent(name: string): Promise<string> {
   if (!from) return '';
   name = name.trim().replace(/[\\/:*?"<>|]/g, '');
   if (!name || name === displayName(from)) return displayName(from);
+  if (needsFolder('rename notes')) return displayName(from);
   const to = `${dirOf(from)}${name}.typ`;
   if (files.get().includes(to)) {
     toast(`A note named “${name}” already exists.`, { kind: 'error', title: 'Could not rename' });
     return displayName(from);
   }
-  const v = vault.get();
+  const v = requireVault();
   pendingSave = null;
   clearTimeout(saveTimer);
-  await v.write(from, view().state.doc.toString());
-  await v.rename(from, to);
+  try {
+    await write(from, view().state.doc.toString());
+    await v.rename(from, to);
+  } catch (e) {
+    toast(String((e as Error).message ?? e), { kind: 'error', title: 'Could not rename' });
+    return displayName(from);
+  }
+  known.set(to, known.get(from) ?? '');
+  known.delete(from);
   states.set(to, view().state);
   states.delete(from);
-  store.set('last', to);
+  store.set(vaultKey('last'), to);
+  // Keep the note's template choice (read when `current` changes below).
+  const tpl = store.get(vaultKey(`template:${from}`));
+  if (tpl) {
+    store.set(vaultKey(`template:${to}`), tpl);
+    store.remove(vaultKey(`template:${from}`));
+  }
+  tabs.set(tabs.get().map((t) => (t.path === from ? { ...t, path: to } : t)));
+  saveTabs();
   current.set(to);
   await refreshFiles();
   return name;
@@ -108,33 +278,114 @@ export async function renameCurrent(name: string): Promise<string> {
 
 export async function deleteCurrent() {
   const path = current.get();
-  if (!path) return;
+  if (!path || needsFolder('delete notes')) return;
   const ok = await confirmDialog({
     title: `Delete “${displayName(path)}”?`,
-    body: 'This note will be removed from the vault. This cannot be undone.',
+    body: 'This note will be deleted from the folder on disk. This cannot be undone.',
     confirmLabel: 'Delete note',
     danger: true,
   });
   if (!ok) return focusEditor();
   pendingSave = null;
   clearTimeout(saveTimer);
-  await vault.get().remove(path);
+  try {
+    await requireVault().remove(path);
+  } catch (e) {
+    toast(String((e as Error).message ?? e), { kind: 'error', title: 'Could not delete' });
+    return;
+  }
+  store.remove(vaultKey(`template:${path}`));
   states.delete(path);
-  current.set(null);
+  known.delete(path);
   await refreshFiles();
-  const list = files.get();
-  if (list.length) await openNote(list[0]);
-  else await newNote();
+  const tab = tabs.get().find((t) => t.path === path);
+  if (tab) await closeTab(tab.id);
 }
 
-export async function loadVault(v: Vault) {
-  if (pendingSave) await flushSave();
-  vault.set(v);
-  states.clear();
-  current.set(null);
+// ---------------------------------------------------------------- watching
+
+let unwatch: UnwatchFn | null = null;
+
+function toRel(v: Vault, abs: string): string | null {
+  if (v instanceof FileVault) return abs === v.path ? v.file : null;
+  const root = v.root.replace(/[\\/]+$/, '');
+  if (!abs.startsWith(root) || !/[\\/]/.test(abs[root.length] ?? '')) return null;
+  return abs.slice(root.length + 1).replace(/\\/g, '/');
+}
+
+/** Bring Carbon in line with changes made on disk by something else. */
+async function onDiskChange(v: Vault, paths: string[]) {
+  if (vault.get() !== v) return;
   await refreshFiles();
   const list = files.get();
-  const last = store.get('last');
+  const changed = new Set(paths.map((p) => toRel(v, p)).filter((p): p is string => !!p));
+  // An image a note shows changed: re-render it.
+  if ([...changed].map(invalidateAsset).some(Boolean)) refreshAssets();
+  for (const rel of changed) {
+    if (!states.has(rel)) continue;
+    // Gone from disk: close its tabs.
+    if (!list.includes(rel)) {
+      states.delete(rel);
+      known.delete(rel);
+      for (const t of tabs.get().filter((t) => t.path === rel)) await closeTab(t.id);
+      toast(`“${displayName(rel)}” was deleted or moved outside Carbon.`, { title: 'Note closed' });
+      continue;
+    }
+    if (pendingSave?.path === rel) continue; // unsaved typing wins; it will be written shortly
+    let disk: string;
+    try {
+      disk = await v.read(rel);
+    } catch {
+      continue;
+    }
+    const state = states.get(rel)!;
+    if (disk === known.get(rel) || disk === state.doc.toString()) continue;
+    known.set(rel, disk);
+    if (rel === current.get()) {
+      // Replace in place so undo can step back to the previous version.
+      applyingExternal = true;
+      try {
+        view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: disk } });
+      } finally {
+        applyingExternal = false;
+      }
+    } else states.delete(rel); // re-read when next shown
+  }
+}
+
+async function startWatching(v: Vault) {
+  try {
+    const target = v instanceof FileVault ? v.path : v.root;
+    const stop = await watch(target, (e) => onDiskChange(v, e.paths), { recursive: v.kind === 'folder', delayMs: 300 });
+    if (vault.get() === v) unwatch = stop;
+    else stop();
+  } catch (e) {
+    console.warn('Could not watch for outside changes', e);
+  }
+}
+
+// ---------------------------------------------------------------- vaults
+
+/** Switch to another folder or file (or to none, which shows the start screen). */
+export async function loadVault(v: Vault | null) {
+  if (pendingSave) await flushSave();
+  unwatch?.();
+  unwatch = null;
+  states.clear();
+  known.clear();
+  current.set(null);
+  editorState.set(null);
+  tabs.set([]);
+  // Read the folder before switching, so a missing folder leaves things as they were.
+  const list = v ? await v.list() : [];
+  vault.set(v);
+  setAssetLoader(v ? (p) => v.readBytes(p) : null);
+  files.set(list);
+  if (!v) return;
+  startWatching(v);
+  if (v instanceof FileVault) return openNote(v.file);
+  if (restoreTabs(list)) return activateTab(activeTab.get());
+  const last = store.get(vaultKey('last'));
   if (last && list.includes(last)) await openNote(last);
   else if (list.length) await openNote(list[0]);
   else await newNote();

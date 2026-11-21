@@ -7,15 +7,19 @@
  * content are rendered by the real Typst compiler (WASM) and swapped in as
  * widgets.
  */
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { EditorState, Range, StateEffect, StateField, Text } from '@codemirror/state';
 import { Decoration, DecorationSet, EditorView, WidgetType } from '@codemirror/view';
 import { collectPreamble, Node, parse } from '../typst/parse';
-import { RenderResult, RenderStyle, renderBlock, renderMath } from '../typst/render';
+import { assetsKey, defaultsKey, RenderResult, RenderStyle, renderBlock, renderMath } from '../typst/render';
+import { icons } from '../icons';
+import { Cell, findCells, isPython } from '../python/cells';
+import { cellRunner, RunInfo, runs } from '../python/status';
 
 // ---------------------------------------------------------------- render style
 
 let currentStyle: RenderStyle = { color: '#dadada', size: 16, width: 700 };
-const styleKey = () => `${currentStyle.color}|${currentStyle.size}|${Math.round(currentStyle.width / 50)}`;
+const styleKey = () => `${currentStyle.color}|${currentStyle.size}|${Math.round(currentStyle.width / 50)}|${defaultsKey()}|${assetsKey()}`;
 
 /** Effect that forces all rendered widgets to re-render (theme / size change). */
 export const refreshRender = StateEffect.define<RenderStyle>();
@@ -23,7 +27,7 @@ export const refreshRender = StateEffect.define<RenderStyle>();
 export function readRenderStyle(view: EditorView): RenderStyle {
   const cs = getComputedStyle(view.contentDOM);
   return {
-    color: toHex(getComputedStyle(view.contentDOM).color),
+    color: toHex(cs.color),
     size: parseFloat(cs.fontSize) || 16,
     width: view.contentDOM.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) || 700,
   };
@@ -178,6 +182,103 @@ class LangWidget extends WidgetType {
   }
 }
 
+/** Header of a Python cell: language, run / stop button, execution count. */
+class RunWidget extends WidgetType {
+  constructor(
+    readonly lang: string,
+    readonly state: RunInfo['state'] | null,
+    readonly count: number | null,
+    readonly stale: boolean,
+    readonly inline: boolean,
+  ) {
+    super();
+  }
+  eq(o: RunWidget) {
+    return o.lang === this.lang && o.state === this.state && o.count === this.count && o.stale === this.stale && o.inline === this.inline;
+  }
+  toDOM(view: EditorView) {
+    const el = document.createElement('span');
+    el.className = 'tm-cell-bar' + (this.inline ? ' tm-cell-bar-inline' : '') + (this.state ? ` tm-cell-${this.state}` : '');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tm-cell-run';
+    const busy = !!this.state;
+    btn.title = busy ? 'Interrupt (stop the running cell)' : 'Run cell (⇧↩)';
+    btn.setAttribute('aria-label', busy ? 'Interrupt cell' : 'Run cell');
+    btn.innerHTML = busy ? icons.stop : icons.play;
+    btn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const r = cellRunner();
+      if (!r) return;
+      if (busy) return r.interrupt();
+      // The cell starts at the line holding this widget.
+      const pos = view.state.doc.lineAt(view.posAtDOM(el)).from;
+      const cell = findCells(view.state.doc.toString()).find((c) => view.state.doc.lineAt(c.from).from === pos);
+      if (cell) r.run(view, cell.from);
+    });
+    const info = document.createElement('span');
+    info.className = 'tm-cell-info';
+    if (this.state === 'running') info.textContent = 'running…';
+    else if (this.state === 'queued') info.textContent = 'queued';
+    else if (this.count !== null) info.textContent = this.stale ? `[${this.count}] · edited` : `[${this.count}]`;
+    const lang = document.createElement('span');
+    lang.className = 'tm-cell-lang';
+    lang.textContent = this.lang;
+    el.append(btn, info, lang);
+    return el;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+/** A cell's generated output region, rendered. */
+class OutputWidget extends WidgetType {
+  constructor(
+    readonly src: string,
+    readonly preamble: string,
+    readonly key: string,
+    readonly stale: boolean,
+  ) {
+    super();
+  }
+  eq(o: OutputWidget) {
+    return o.src === this.src && o.preamble === this.preamble && o.key === this.key && o.stale === this.stale;
+  }
+  toDOM(view: EditorView) {
+    const el = document.createElement('div');
+    el.className = 'tm-block tm-output' + (this.stale ? ' tm-output-stale' : '');
+    if (this.stale) el.title = 'The cell changed since this output was produced';
+    fill(el, renderBlock(this.src, currentStyle, this.preamble), view, this.src);
+    selectOnClick(el, view, 0);
+    return el;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+/** Output streamed by a running cell, until it is written into the note. */
+class StreamWidget extends WidgetType {
+  constructor(readonly text: string) {
+    super();
+  }
+  eq(o: StreamWidget) {
+    return o.text === this.text;
+  }
+  toDOM() {
+    const el = document.createElement('pre');
+    el.className = 'tm-cell-stream';
+    el.textContent = this.text;
+    return el;
+  }
+}
+
 // ---------------------------------------------------------------- decorations
 
 const hide = Decoration.replace({});
@@ -215,6 +316,17 @@ function build(state: EditorState): DecorationSet {
   // Rules (#set, #show, #let, #import) apply to every rendered snippet.
   const preamble = collectPreamble(text, nodes);
 
+  // Python cells, their output regions and their running state.
+  const cells = findCells(text, nodes);
+  const cellByFrom = new Map<number, Cell>(cells.map((c) => [c.from, c]));
+  const outputByFrom = new Map<number, Cell>(cells.filter((c) => c.output).map((c) => [c.output!.from, c]));
+  const runByPos = new Map<number, RunInfo>();
+  for (const r of state.field(runs, false) ?? []) {
+    const prev = runByPos.get(r.pos);
+    // Several runs of one cell queued: show the one furthest along.
+    if (!prev || (prev.state === 'queued' && r.state === 'running')) runByPos.set(r.pos, r);
+  }
+
   // Auto-numbering for `+` items: consecutive items at the same indent count up.
   const enumNumbers = new Map<number, number>();
   {
@@ -244,6 +356,18 @@ function build(state: EditorState): DecorationSet {
   let equationIndex = 0; // display equations seen so far, for numbering
   for (const nd of nodes) {
     if (nd.from < skipUntil) continue;
+    const owner = outputByFrom.get(nd.from);
+    if (owner) {
+      const o = owner.output!;
+      const stale = o.hash !== owner.hash;
+      if (!touchesLines(o.from, o.to)) {
+        const [a, b] = lineSpan(o.from, o.to);
+        out.push(Decoration.replace({ widget: new OutputWidget(o.inner, preamble, key, stale), block: true }).range(a, b));
+        skipUntil = b;
+        continue;
+      }
+      eachLine(o.from, o.to, (l) => out.push(line('tm-output-src').range(l.from)));
+    }
     switch (nd.type) {
       case 'heading': {
         out.push(line(`tm-h tm-h${Math.min(nd.level, 6)}`).range(doc.lineAt(nd.from).from));
@@ -273,6 +397,17 @@ function build(state: EditorState): DecorationSet {
       }
       case 'codeblock': {
         const active = touchesLines(nd.from, nd.to);
+        const cell = isPython(nd.lang) ? cellByFrom.get(nd.from) : undefined;
+        const run = cell && runByPos.get(cell.from);
+        const runWidget = (inline: boolean) =>
+          new RunWidget(nd.lang, run?.state ?? null, cell?.output?.count ?? null, !!cell?.output && cell.output.hash !== cell.hash, inline);
+        if (cell) {
+          if (active) out.push(Decoration.widget({ widget: runWidget(true), side: 1 }).range(doc.lineAt(nd.from).to));
+          if (run?.stream) {
+            const at = doc.lineAt(cell.output?.to ?? cell.to).to;
+            out.push(Decoration.widget({ widget: new StreamWidget(run.stream), block: true, side: 2 }).range(at));
+          }
+        }
         eachLine(nd.from, nd.to, (l, first, last) => {
           let cls = 'tm-codeblock';
           if (first) cls += ' tm-codeblock-first';
@@ -284,7 +419,7 @@ function build(state: EditorState): DecorationSet {
           out.push(markerMark.range(nd.from, nd.openTo));
           if (nd.closeFrom < nd.to) out.push(markerMark.range(nd.closeFrom, nd.to));
         } else {
-          out.push(Decoration.replace({ widget: new LangWidget(nd.lang) }).range(nd.from, nd.openTo));
+          out.push(Decoration.replace({ widget: cell ? runWidget(false) : new LangWidget(nd.lang) }).range(nd.from, nd.openTo));
           if (nd.closeFrom < nd.to) out.push(hide.range(nd.closeFrom, nd.to));
         }
         break;
@@ -387,7 +522,7 @@ export const livePreview = StateField.define<DecorationSet>({
         return build(tr.state);
       }
     }
-    if (tr.docChanged || tr.selection) return build(tr.state);
+    if (tr.docChanged || tr.selection || tr.startState.field(runs, false) !== tr.state.field(runs, false)) return build(tr.state);
     return deco;
   },
   provide: (f) => EditorView.decorations.from(f),
@@ -398,7 +533,8 @@ export const linkClick = EditorView.domEventHandlers({
   mousedown(e) {
     const target = (e.target as HTMLElement).closest('.tm-link') as HTMLElement | null;
     if (target && (e.metaKey || e.ctrlKey)) {
-      window.open(target.dataset.href, '_blank', 'noopener');
+      const href = target.dataset.href;
+      if (href) openUrl(href).catch((err) => console.warn('Could not open link', err));
       e.preventDefault();
       return true;
     }
