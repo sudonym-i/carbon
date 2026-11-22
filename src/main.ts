@@ -55,7 +55,10 @@ window.addEventListener('resize', () => {
   resizeTimer = window.setTimeout(refreshStyle, 250);
 });
 
-// Report when the Typst compiler is ready (first render triggers loading).
-renderMath('$x$', readRenderStyle(view), '').then((r) => typstStatus.set('svg' in r ? 'ready' : 'failed'));
-
 initVaults();
+
+// Report when the Typst compiler is ready (the first render starts it). It
+// loads in a worker, after the editor's first paint.
+requestAnimationFrame(() =>
+  setTimeout(() => renderMath('$x$', readRenderStyle(view), '').then((r) => typstStatus.set('svg' in r ? 'ready' : 'failed'))),
+);

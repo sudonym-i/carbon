@@ -1,28 +1,16 @@
 /**
- * Thin wrapper around typst.ts (the Typst compiler compiled to WebAssembly).
- * Compiles small snippets (equations, tables, figures…) to SVG for inline
- * display, and whole documents to SVG (page preview) / PDF.
+ * Typst rendering for the app: small snippets (equations, tables, figures…) to
+ * SVG for inline display, and whole documents to SVG (page preview) / PDF.
+ *
+ * The compiler (engine.ts) runs in a Web Worker, so compiling never blocks the
+ * UI. This side keeps the render cache, reads vault files for the compiler and
+ * decides what compiles next: one job at a time, editor snippets before
+ * whole-document jobs, and a queued page preview replaced by a newer one.
  */
-import { $typst, TypstSnippet } from '@myriaddreamin/typst.ts/contrib/snippet';
-import compilerWasm from '@myriaddreamin/typst-ts-web-compiler/pkg/typst_ts_web_compiler_bg.wasm?url';
-import rendererWasm from '@myriaddreamin/typst-ts-renderer/pkg/typst_ts_renderer_bg.wasm?url';
-import { packageHint, packageProviders, prefetchPackages } from './packages';
+import type { CompileRequest, CompileResult } from './engine';
+import type { EngineCall, EngineReply, EngineRequest } from './engine.worker';
 
-/**
- * The compiler's fonts (Libertinus Serif, New Computer Modern + Math, DejaVu
- * Sans Mono) ship with the app, so nothing is downloaded at first launch.
- * Licenses: ./fonts/NOTICE.
- */
-export const bundledFonts: string[] = Object.values(import.meta.glob<string>('./fonts/*.{otf,ttf}', { query: '?url', import: 'default', eager: true }));
-
-// $typst is a process-wide singleton; on hot reload it is already set up.
-try {
-  $typst.setCompilerInitOptions({ getModule: () => compilerWasm });
-  $typst.setRendererInitOptions({ getModule: () => rendererWasm });
-  $typst.use(TypstSnippet.disableDefaultFontAssets(), TypstSnippet.preloadFonts(bundledFonts), ...packageProviders());
-} catch {
-  /* already initialized */
-}
+export { bundledFonts } from './fonts';
 
 export interface RenderStyle {
   /** Text color as a CSS hex string, e.g. `#dadada`. */
@@ -57,7 +45,6 @@ export const defaultsKey = () => defaultsVersion;
  * filesystem under `/vault`, the project root, so `image("../a.png")` and
  * `image("/assets/a.png")` resolve like they do with the Typst CLI.
  */
-const ROOT = '/vault';
 const ASSET_RE = /"((?:[^"\\\n]|\\.)+\.(?:png|jpe?g|gif|svg|webp))"/gi;
 let assetLoader: ((path: string) => Promise<Uint8Array>) | null = null;
 const assets = new Map<string, Promise<void>>();
@@ -77,7 +64,7 @@ export const currentNoteDir = () => noteDir;
 
 /** Forget every loaded file (vault switched). */
 function resetAssets() {
-  for (const p of assets.keys()) $typst.unmapShadow(`${ROOT}/${p}`).catch(() => undefined);
+  for (const p of assets.keys()) current?.unmap(p).catch(() => undefined);
   assets.clear();
   cache.clear();
   assetsVersion++;
@@ -86,7 +73,7 @@ function resetAssets() {
 /** A file changed on disk: reload it next time and re-render what used it. */
 export function invalidateAsset(path: string): boolean {
   if (!assets.delete(path)) return false;
-  $typst.unmapShadow(`${ROOT}/${path}`).catch(() => undefined);
+  current?.unmap(path).catch(() => undefined);
   cache.clear();
   assetsVersion++;
   return true;
@@ -106,7 +93,7 @@ function resolveAsset(ref: string, dir: string): string | null {
 }
 
 /** Map every image file named in `src` into the compiler (each loaded once). */
-async function loadAssets(src: string, dir: string) {
+async function loadAssets(engine: Engine, src: string, dir: string) {
   const load = assetLoader;
   if (!load) return;
   const jobs: Promise<void>[] = [];
@@ -116,7 +103,7 @@ async function loadAssets(src: string, dir: string) {
     let job = assets.get(path);
     if (!job) {
       job = load(path).then(
-        (bytes) => $typst.mapShadow(`${ROOT}/${path}`, bytes),
+        (bytes) => engine.map(path, bytes),
         // Missing: Typst reports "file not found"; try again on the next render.
         () => void assets.delete(path),
       );
@@ -127,41 +114,169 @@ async function loadAssets(src: string, dir: string) {
   await Promise.all(jobs);
 }
 
-let mainSeq = 0;
-/** Compile `mainContent` as if it were a file in the note's folder. */
-async function compileWith<T>(mainContent: string, dir: string, run: (opts: { mainFilePath: string; root: string }) => Promise<T>): Promise<T> {
-  await Promise.all([loadAssets(mainContent, dir), prefetchPackages(mainContent)]);
-  const mainFilePath = `${ROOT}/${dir}.carbon-main-${mainSeq++}.typ`;
-  await $typst.addSource(mainFilePath, mainContent);
-  try {
-    return await run({ mainFilePath, root: ROOT });
-  } finally {
-    await $typst.unmapShadow(mainFilePath).catch(() => undefined);
-  }
-}
-
 /** Changes whenever loaded vault files change, so widgets re-render. */
 export const assetsKey = () => assetsVersion;
 
-// typst.ts keeps one shared compiler; run compilations strictly one at a time.
-let queue: Promise<unknown> = Promise.resolve();
-function enqueue<T>(job: () => Promise<T>): Promise<T> {
-  const run = queue.then(job, job);
-  queue = run.catch(() => undefined);
-  return run;
+// ---------------------------------------------------------------- engine
+
+interface Engine {
+  compile(req: CompileRequest): Promise<CompileResult>;
+  map(path: string, bytes: Uint8Array): Promise<void>;
+  unmap(path: string): Promise<void>;
+}
+
+/** The worker stopped (failed to load or crashed); the job is run again. */
+class EngineLost extends Error {}
+
+/** The engine in use; created by the first render. */
+let current: Engine | null = null;
+/** Set once a worker failed before ever answering: run in-process from then on. */
+let noWorker = typeof Worker === 'undefined' || typeof window === 'undefined';
+
+function inProcessEngine(): Engine {
+  const engine = import('./engine');
+  // typst.ts keeps one shared compiler: one call at a time, in order.
+  let chain: Promise<unknown> = engine;
+  const serial = <T>(fn: (e: typeof import('./engine')) => Promise<T>): Promise<T> => {
+    const run = chain.then(() => engine.then(fn));
+    chain = run.catch(() => undefined);
+    return run;
+  };
+  return {
+    compile: (req) => serial((e) => e.compile(req)),
+    map: (path, bytes) => serial((e) => e.mapFile(path, bytes)),
+    unmap: (path) => serial((e) => e.unmapFile(path)),
+  };
+}
+
+function workerEngine(): Engine {
+  const worker = new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module' });
+  const calls = new Map<number, { resolve: (v: any) => void; reject: (e: unknown) => void }>();
+  let next = 0;
+  let answered = false;
+  const api: Engine = {
+    compile: (req) => call({ op: 'compile', req }),
+    map: (path, bytes) => call({ op: 'map', path, bytes }),
+    unmap: (path) => call({ op: 'unmap', path }),
+  };
+  function call<T>(msg: EngineRequest): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const id = next++;
+      calls.set(id, { resolve, reject });
+      worker.postMessage({ ...msg, id } as EngineCall);
+    });
+  }
+  worker.onmessage = (e: MessageEvent<EngineReply>) => {
+    const c = calls.get(e.data.id);
+    if (!c) return;
+    calls.delete(e.data.id);
+    if (e.data.error !== undefined) c.reject(new Error(e.data.error));
+    else (answered = true), c.resolve(e.data.result);
+  };
+  /** The worker cannot run the compiler: stop it, and run the job again elsewhere. */
+  const lost = (why: string) => {
+    console.warn('Typst worker stopped:', why);
+    worker.terminate();
+    // Files mapped into it are gone; the next engine loads them again.
+    if (current === api) (current = null), assets.clear();
+    if (!answered) noWorker = true;
+    for (const c of calls.values()) c.reject(new EngineLost());
+    calls.clear();
+  };
+  worker.onerror = (e) => {
+    e.preventDefault();
+    lost(e.message);
+  };
+  // Load the compiler right away; if it cannot load in a worker (a webview
+  // without module workers or wasm there), compile on this thread instead.
+  call({ op: 'init' }).catch((e) => {
+    if (!(e instanceof EngineLost)) lost(String(e));
+  });
+  return api;
+}
+
+function engine(): Engine {
+  if (!current) {
+    try {
+      current = noWorker ? inProcessEngine() : workerEngine();
+    } catch {
+      noWorker = true;
+      current = inProcessEngine();
+    }
+  }
+  return current;
+}
+
+/** Load the files `mainContent` uses, then compile it (again on a fresh engine if the worker stopped). */
+async function compileWith(req: CompileRequest): Promise<CompileResult> {
+  for (;;) {
+    const e = engine();
+    try {
+      if (req.dir !== undefined) await loadAssets(e, req.mainContent, req.dir);
+      return await e.compile(req);
+    } catch (err) {
+      if (!(err instanceof EngineLost)) return { error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+}
+
+// ---------------------------------------------------------------- scheduling
+
+/**
+ * The compiler does one thing at a time. Snippets the editor is waiting for
+ * go first; whole documents (page preview, template thumbnails, PDF) after.
+ * One snippet may be sent while another job runs, so the worker does not
+ * wait for this thread to collect each result; a document is only sent when
+ * nothing else is running, so a newer one can still replace it.
+ */
+type Priority = 'interactive' | 'document';
+interface Job {
+  run: () => Promise<unknown>;
+  resolve: (v: any) => void;
+  reject: (e: unknown) => void;
+  /** A queued job with the same key is replaced by this one. */
+  key?: string;
+}
+const queues: Record<Priority, Job[]> = { interactive: [], document: [] };
+let running = 0;
+
+function schedule<T>(priority: Priority, run: () => Promise<T>, key?: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const q = queues[priority];
+    const job: Job = { run, resolve, reject, key };
+    const i = key === undefined ? -1 : q.findIndex((j) => j.key === key);
+    if (i < 0) q.push(job);
+    else {
+      // Not started yet and out of date: render the newer source in its
+      // place, and give whoever waits for the old one the newer result.
+      const old = q[i];
+      job.resolve = (v) => (resolve(v), old.resolve(v));
+      job.reject = (e) => (reject(e), old.reject(e));
+      q[i] = job;
+    }
+    pump();
+  });
+}
+
+function pump() {
+  while (running < 2) {
+    const job = queues.interactive.shift() ?? (running ? undefined : queues.document.shift());
+    if (!job) return;
+    running++;
+    job
+      .run()
+      .then(job.resolve, job.reject)
+      .finally(() => {
+        running--;
+        pump();
+      });
+  }
 }
 
 const cache = new Map<string, Promise<RenderResult>>();
 const MAX_CACHE = 500;
 
-function errorMessage(e: unknown): string {
-  const raw = e instanceof Error ? e.message : String(e);
-  // Diagnostics come back as a debug-printed Rust struct; pull out the messages.
-  const msgs = [...raw.matchAll(/message: "((?:[^"\\]|\\.)*)"/g)].map((m) => m[1].replace(/\\"/g, '"'));
-  const text = msgs.length ? msgs.join('\n') : raw.slice(0, 300);
-  const hint = packageHint(text);
-  return hint ? `${text}\n${hint}` : text;
-}
+const asRender = (r: CompileResult): RenderResult => ('error' in r ? r : 'svg' in r ? r : { error: 'Unexpected PDF output' });
 
 /**
  * Paragraph spacing matching the editor's 1.65 line height. Typst measures
@@ -201,36 +316,31 @@ function header(style: RenderStyle, preamble: string, pageWidth: string): string
 }
 
 /**
- * Make typst.ts SVG safe to put in the app's DOM:
- *  - Drop the text-selection layer (`<foreignObject><div class="tsel">`).
- *    Its stylesheet gives those divs `position: fixed; width/height: 100%`,
- *    and WebKit lays fixed content inside foreignObject out against the
- *    window, so invisible boxes float over the app: they swallow clicks on
- *    the toolbar and break scrolling (worst with large slide text).
- *  - Scope its global `svg { fill: none }` rule to Typst output, so it does
- *    not leak into the app's own icons.
+ * The rules from typst.ts's per-SVG stylesheet that its output still needs
+ * (cleanSvg in engine.ts strips that stylesheet from every snippet), once for
+ * the whole app. `.typst-doc` is the root of all Typst output, so the rules do
+ * not reach the app's own icons.
  */
-function cleanSvg(svg: string): string {
-  return svg.replace(/<foreignObject\b[^>]*>[\s\S]*?<\/foreignObject>/g, '').replace(/(^|\n)svg \{/g, '$1.typst-doc {');
+const TYPST_CSS = `.typst-doc { fill: none; }
+.typst-doc .typst-text { pointer-events: bounding-box; }
+.typst-doc .pseudo-link { fill: transparent; cursor: pointer; pointer-events: all; }`;
+if (typeof document !== 'undefined' && !document.getElementById('carbon-typst-css')) {
+  const style = document.createElement('style');
+  style.id = 'carbon-typst-css';
+  style.textContent = TYPST_CSS;
+  document.head.append(style);
 }
-
-/** Compile to SVG, cleaned for the DOM. */
-const toSvg = (mainContent: string, dir: string) => compileWith(mainContent, dir, (o) => $typst.svg(o)).then(cleanSvg);
 
 function compileSvg(key: string, mainContent: string): Promise<RenderResult> {
   const dir = noteDir;
   key = `${dir}|${key}`;
   const hit = cache.get(key);
   if (hit) return hit;
-  const p = enqueue(async (): Promise<RenderResult> => {
-    try {
-      const svg = await toSvg(mainContent, dir);
-      return { svg };
-    } catch (e) {
-      // Not cached: the error may be a file that appears later.
-      if (cache.get(key) === p) cache.delete(key);
-      return { error: errorMessage(e) };
-    }
+  const p = schedule('interactive', async (): Promise<RenderResult> => {
+    const r = asRender(await compileWith({ format: 'svg', mainContent, dir }));
+    // Errors are not cached: the error may be a file that appears later.
+    if ('error' in r && cache.get(key) === p) cache.delete(key);
+    return r;
   });
   if (cache.size > MAX_CACHE) cache.delete(cache.keys().next().value!);
   cache.set(key, p);
@@ -245,14 +355,7 @@ export function renderMath(src: string, style: RenderStyle, preamble: string): P
 
 /** Compile arbitrary Typst once (no caching) to check that it is valid. */
 export function checkTypst(mainContent: string): Promise<RenderResult> {
-  return enqueue(async () => {
-    try {
-      await prefetchPackages(mainContent);
-      return { svg: await $typst.svg({ mainContent }) };
-    } catch (e) {
-      return { error: errorMessage(e) };
-    }
-  });
+  return schedule('interactive', async () => asRender(await compileWith({ format: 'svg', mainContent })));
 }
 
 /** Render a block of Typst content (e.g. `#table(...)`), laid out at the editor width. */
@@ -271,30 +374,25 @@ function exportSource(src: string, templateCode: string): string {
   return [SPACING_RULES, templateCode, defaults.export, src].filter(Boolean).join('\n');
 }
 
-/** Render the exported document's pages as SVG, for the page preview. */
+/**
+ * Render the exported document's pages as SVG, for the page preview. A
+ * render of the same note and template still waiting in the queue is replaced
+ * by this one, and resolves with its result.
+ */
 export function renderPages(src: string, templateCode: string): Promise<RenderResult> {
   const main = exportSource(src, templateCode);
   const dir = noteDir;
-  return enqueue(async () => {
-    try {
-      return { svg: await toSvg(main, dir) };
-    } catch (e) {
-      return { error: errorMessage(e) };
-    }
-  });
+  return schedule('document', async () => asRender(await compileWith({ format: 'svg', mainContent: main, dir })), `pages|${dir}|${templateCode}`);
 }
 
 /** Compile the document to PDF with the given template preamble. */
 export function exportPdf(src: string, templateCode = ''): Promise<Uint8Array> {
   const main = exportSource(src, templateCode);
   const dir = noteDir;
-  return enqueue(async () => {
-    try {
-      const pdf = await compileWith(main, dir, (o) => $typst.pdf(o));
-      if (!pdf) throw new Error('Compilation produced no output');
-      return pdf;
-    } catch (e) {
-      throw new Error(errorMessage(e));
-    }
+  return schedule('document', async () => {
+    const r = await compileWith({ format: 'pdf', mainContent: main, dir });
+    if ('error' in r) throw new Error(r.error);
+    if (!('pdf' in r)) throw new Error('Compilation produced no output');
+    return r.pdf;
   });
 }
