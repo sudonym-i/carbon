@@ -93,7 +93,11 @@ async function writeOutput(path: string, id: string, done: Done) {
   });
 }
 
-async function runCell(view: EditorView, pos: number): Promise<boolean> {
+/**
+ * Queue a cell. With `stopOnError`, a failure cancels the note's other queued
+ * runs before the next one can start (it starts as soon as this job settles).
+ */
+async function runCell(view: EditorView, pos: number, stopOnError = false): Promise<boolean> {
   const path = current.get();
   const v = vault.get();
   if (!path || !v) return false;
@@ -118,7 +122,16 @@ async function runCell(view: EditorView, pos: number): Promise<boolean> {
     const done = await execCell(kid, id, now.code);
     if (!cancelled.has(id)) await writeOutput(path, id, done);
     return done.ok;
-  });
+  }).then(
+    (ok) => {
+      if (!ok && stopOnError) cancelQueued(path);
+      return ok;
+    },
+    (e) => {
+      if (stopOnError) cancelQueued(path);
+      throw e;
+    },
+  );
   const settled = job.catch(() => false);
   queues.set(path, settled);
   try {
@@ -143,19 +156,8 @@ async function runAll(view: EditorView) {
   const path = current.get();
   if (!path) return;
   const starts = findCells(view.state.doc.toString()).map((c) => c.from);
-  // Queue them all at once (so they show as queued), stopping at the first error.
-  let failed = false;
-  const jobs = starts.map((pos) => {
-    const p = runCell(view, pos).then((ok) => {
-      if (!ok && !failed) {
-        failed = true;
-        cancelQueued(path);
-      }
-      return ok;
-    });
-    return p;
-  });
-  await Promise.all(jobs);
+  // Queue them all at once (so they show as queued); the first error cancels the rest.
+  await Promise.all(starts.map((pos) => runCell(view, pos, true)));
 }
 
 /** Drop queued runs of a note (they will not start). */

@@ -43,16 +43,24 @@ describe('python cells', () => {
     expect(out.inner).toContain('ValueError');
   });
 
-  // KNOWN BUG (src/python/run.ts runAll): the next queued cell starts from
-  // `prev.then(...)` before runAll's `.then` marks the rest as cancelled, so
-  // run-all does not stop at the first error. Remove `.fails` once fixed.
-  it.fails('run-all stops at the first error', async () => {
+  it('run-all stops at the first error', async () => {
     const doc = [cell('raise ValueError("bad")'), cell('print("never")')].join('\n\n') + '\n';
     const app = await bootApp({ folder: '/n', files: { '/n/a.typ': doc } });
     expect(app.status.runAllCommand(app.view())).toBe(true);
     await until(() => output(app, 0));
     await new Promise((r) => setTimeout(r, 50));
     expect(app.fake.kernel.log.filter((l) => l.cmd === 'kernel_exec')).toHaveLength(1);
+    expect(output(app, 1)).toBeNull();
+    // Nothing is left queued or running.
+    expect(app.view().state.field(app.status.runs)).toEqual([]);
+  });
+
+  it('run-all runs every cell in order when none fails', async () => {
+    const doc = [cell('print("1")'), cell('print("2")'), cell('print("3")')].join('\n\n') + '\n';
+    const app = await bootApp({ folder: '/n', files: { '/n/a.typ': doc } });
+    app.status.runAllCommand(app.view());
+    await until(() => output(app, 2));
+    expect(app.fake.kernel.log.filter((l) => l.cmd === 'kernel_exec').map((l: any) => l.args.code)).toEqual(['print("1")', 'print("2")', 'print("3")']);
   });
 
   it('plots are saved under .carbon/out and referenced relatively', async () => {
