@@ -39,10 +39,16 @@ export function onPipOutput(fn: (line: string) => void) {
 }
 export const startKernel = (id: string, python: string, cwd: string, root: string) => invoke<string>('kernel_start', { id, python, cwd, root });
 export const execCell = (id: string, runId: string, code: string) => invoke<Done>('kernel_exec', { id, runId, code });
+/** Answer a cell waiting in `input()`; `null` ends its input (EOFError). */
+export const kernelInput = (id: string, value: string | null) => invoke<void>('kernel_input', { id, value });
 export const interruptKernel = (id: string) => invoke<void>('kernel_interrupt', { id });
 export const shutdownKernel = (id: string) => invoke<void>('kernel_shutdown', { id });
 export const shutdownAllKernels = () => invoke<void>('kernel_shutdown_all');
 
 export function onStream(fn: (runId: string, text: string) => void) {
   return listen<{ id: string; text: string }>('kernel-output', (e) => fn(e.payload.id, e.payload.text));
+}
+
+export function onInput(fn: (runId: string, prompt: string, password: boolean) => void) {
+  return listen<{ id: string; prompt: string; password: boolean }>('kernel-input', (e) => fn(e.payload.id, e.payload.prompt, e.payload.password));
 }

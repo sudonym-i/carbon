@@ -112,9 +112,30 @@ export function typstString(s: string): string {
   );
 }
 
+/**
+ * Text as a terminal would show it: a carriage return goes back to the start
+ * of the line (progress bars), and colour codes are dropped.
+ */
+export function collapseCR(text: string): string {
+  return (
+    text
+      // eslint-disable-next-line no-control-regex
+      .replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
+      .replace(/\r\n/g, '\n')
+      .split('\n')
+      .map((line) => {
+        if (!line.includes('\r')) return line;
+        const parts = line.split('\r');
+        // `\rtext` overwrites; a trailing `\r` alone keeps what was there.
+        for (let i = parts.length - 1; i >= 0; i--) if (parts[i]) return parts[i];
+        return '';
+      })
+      .join('\n')
+  );
+}
+
 function clip(text: string): string {
-  // eslint-disable-next-line no-control-regex
-  text = text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/\n+$/, '');
+  text = collapseCR(text).replace(/\n+$/, '');
   const lines = text.split('\n');
   let cut = lines.length > MAX_LINES ? lines.slice(0, MAX_LINES).join('\n') : text;
   if (cut.length > MAX_CHARS) cut = cut.slice(0, MAX_CHARS);

@@ -9,11 +9,11 @@
  */
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { EditorState, Range, StateEffect, StateField, Text } from '@codemirror/state';
-import { Decoration, DecorationSet, EditorView, WidgetType } from '@codemirror/view';
+import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetType } from '@codemirror/view';
 import { collectPreamble, Node, parse } from '../typst/parse';
 import { assetsKey, defaultsKey, RenderResult, RenderStyle, renderBlock, renderMath } from '../typst/render';
 import { icons } from '../icons';
-import { Cell, findCells, isPython } from '../python/cells';
+import { Cell, collapseCR, findCells, isPython } from '../python/cells';
 import { cellRunner, RunInfo, runs } from '../python/status';
 
 // ---------------------------------------------------------------- render style
@@ -190,11 +190,13 @@ class RunWidget extends WidgetType {
     readonly count: number | null,
     readonly stale: boolean,
     readonly inline: boolean,
+    /** The note's first Python cell: it carries the "Run all" button. */
+    readonly first: boolean,
   ) {
     super();
   }
   eq(o: RunWidget) {
-    return o.lang === this.lang && o.state === this.state && o.count === this.count && o.stale === this.stale && o.inline === this.inline;
+    return o.lang === this.lang && o.state === this.state && o.count === this.count && o.stale === this.stale && o.inline === this.inline && o.first === this.first;
   }
   toDOM(view: EditorView) {
     const el = document.createElement('span');
@@ -229,6 +231,7 @@ class RunWidget extends WidgetType {
     const lang = document.createElement('span');
     lang.className = 'tm-cell-lang';
     lang.textContent = this.lang;
+    if (this.first) el.append(runAllButton(view));
     el.append(btn, info, lang);
     return el;
   }
@@ -236,6 +239,70 @@ class RunWidget extends WidgetType {
     return true;
   }
 }
+
+function runAllButton(view: EditorView): HTMLButtonElement {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'tm-run-all';
+  btn.title = 'Run all cells (⌘⇧↩)';
+  btn.innerHTML = `${icons.playAll}<span>Run all</span>`;
+  btn.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  btn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    cellRunner()?.runAll(view);
+  });
+  return btn;
+}
+
+/**
+ * A copy of the first cell's "Run all" button pinned to the top of the editor
+ * once that cell has scrolled out of view.
+ */
+export const stickyRunAll = ViewPlugin.fromClass(
+  class {
+    el: HTMLElement;
+    firstCell: number | null = null;
+    onScroll = () => this.place();
+    constructor(readonly view: EditorView) {
+      this.el = document.createElement('div');
+      this.el.className = 'tm-run-all-sticky';
+      this.el.append(runAllButton(view));
+      view.dom.append(this.el);
+      view.scrollDOM.addEventListener('scroll', this.onScroll, { passive: true });
+      this.findFirst();
+      this.place();
+    }
+    findFirst() {
+      this.firstCell = findCells(this.view.state.doc.toString())[0]?.from ?? null;
+    }
+    update(u: ViewUpdate) {
+      if (u.docChanged) this.findFirst();
+      if (u.docChanged || u.geometryChanged || u.viewportChanged) this.place();
+    }
+    place() {
+      const { view, el } = this;
+      let show = false;
+      if (this.firstCell !== null) {
+        // The first cell's top line, relative to the scroller's visible top.
+        const top = view.lineBlockAt(this.firstCell).top + view.documentTop - view.scrollDOM.getBoundingClientRect().top;
+        show = top < 0;
+        // Line up with the code blocks' right edge.
+        const content = view.contentDOM.getBoundingClientRect();
+        const pad = parseFloat(getComputedStyle(view.contentDOM).paddingRight) || 0;
+        el.style.right = `${view.dom.getBoundingClientRect().right - content.right + pad}px`;
+      }
+      el.classList.toggle('tm-run-all-sticky-shown', show);
+    }
+    destroy() {
+      this.view.scrollDOM.removeEventListener('scroll', this.onScroll);
+      this.el.remove();
+    }
+  },
+);
 
 /** A cell's generated output region, rendered. */
 class OutputWidget extends WidgetType {
@@ -252,30 +319,90 @@ class OutputWidget extends WidgetType {
   }
   toDOM(view: EditorView) {
     const el = document.createElement('div');
-    el.className = 'tm-block tm-output' + (this.stale ? ' tm-output-stale' : '');
-    if (this.stale) el.title = 'The cell changed since this output was produced';
-    fill(el, renderBlock(this.src, currentStyle, this.preamble), view, this.src);
     selectOnClick(el, view, 0);
+    this.paint(el, view);
     return el;
+  }
+  /** Reuse the block when the output changes, so the old render stays until the new one is ready. */
+  updateDOM(el: HTMLElement, view: EditorView) {
+    this.paint(el, view);
+    return true;
+  }
+  private paint(el: HTMLElement, view: EditorView) {
+    el.className = 'tm-block tm-output' + (this.stale ? ' tm-output-stale' : '');
+    el.title = this.stale ? 'The cell changed since this output was produced' : '';
+    const token = (el.dataset.render = String(Number(el.dataset.render ?? 0) + 1));
+    renderBlock(this.src, currentStyle, this.preamble).then((res) => {
+      if (el.dataset.render !== token) return; // a newer output replaced it
+      if ('svg' in res) {
+        el.classList.remove('tm-error');
+        el.innerHTML = res.svg;
+      } else {
+        el.classList.add('tm-error');
+        const msg = document.createElement('div');
+        msg.className = 'tm-error-msg';
+        msg.textContent = res.error;
+        el.replaceChildren(msg);
+      }
+      view.requestMeasure();
+    });
   }
   ignoreEvent() {
     return true;
   }
 }
 
-/** Output streamed by a running cell, until it is written into the note. */
+/**
+ * A running cell's live output, until it is written into the note, plus a
+ * field to answer `input()` when the cell asks for a line.
+ */
 class StreamWidget extends WidgetType {
-  constructor(readonly text: string) {
+  constructor(
+    readonly runId: string,
+    readonly text: string,
+    readonly prompt: RunInfo['prompt'],
+  ) {
     super();
   }
   eq(o: StreamWidget) {
-    return o.text === this.text;
+    return o.runId === this.runId && o.text === this.text && o.prompt?.text === this.prompt?.text && o.prompt?.password === this.prompt?.password;
   }
-  toDOM() {
-    const el = document.createElement('pre');
+  toDOM(view: EditorView) {
+    const el = document.createElement('div');
     el.className = 'tm-cell-stream';
-    el.textContent = this.text;
+    if (this.text) {
+      const pre = document.createElement('pre');
+      pre.textContent = collapseCR(this.text);
+      el.append(pre);
+    }
+    if (this.prompt) {
+      const row = document.createElement('label');
+      row.className = 'tm-cell-input';
+      const label = document.createElement('span');
+      label.textContent = this.prompt.text || 'Input';
+      const input = document.createElement('input');
+      input.type = this.prompt.password ? 'password' : 'text';
+      input.spellcheck = false;
+      input.autocomplete = 'off';
+      input.placeholder = 'Type and press Return · Esc ends input';
+      const send = (value: string | null) => {
+        input.disabled = true;
+        cellRunner()?.reply(this.runId, value);
+        view.focus();
+      };
+      input.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter' && !e.isComposing) (e.preventDefault(), send(input.value));
+        else if (e.key === 'Escape') (e.preventDefault(), send(null));
+      });
+      row.append(label, input);
+      el.append(row);
+      requestAnimationFrame(() => input.focus());
+    }
     return el;
+  }
+  ignoreEvent() {
+    return true;
   }
 }
 
@@ -400,12 +527,12 @@ function build(state: EditorState): DecorationSet {
         const cell = isPython(nd.lang) ? cellByFrom.get(nd.from) : undefined;
         const run = cell && runByPos.get(cell.from);
         const runWidget = (inline: boolean) =>
-          new RunWidget(nd.lang, run?.state ?? null, cell?.output?.count ?? null, !!cell?.output && cell.output.hash !== cell.hash, inline);
+          new RunWidget(nd.lang, run?.state ?? null, cell?.output?.count ?? null, !!cell?.output && cell.output.hash !== cell.hash, inline, cell === cells[0]);
         if (cell) {
           if (active) out.push(Decoration.widget({ widget: runWidget(true), side: 1 }).range(doc.lineAt(nd.from).to));
-          if (run?.stream) {
+          if (run && (run.stream || run.prompt)) {
             const at = doc.lineAt(cell.output?.to ?? cell.to).to;
-            out.push(Decoration.widget({ widget: new StreamWidget(run.stream), block: true, side: 2 }).range(at));
+            out.push(Decoration.widget({ widget: new StreamWidget(run.id, run.stream, run.prompt), block: true, side: 2 }).range(at));
           }
         }
         eachLine(nd.from, nd.to, (l, first, last) => {

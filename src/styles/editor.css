@@ -17,10 +17,12 @@
   overflow-y: auto;
 }
 /* Measure in characters (~72ch) rather than pixels, like iA Writer. */
+/* Side gutters are margins, not padding: CodeMirror draws full-line selection
+   across the content's padding, which would spill outside code blocks. */
 .app .cm-editor .cm-content {
-  max-width: calc(72ch + 64px);
+  max-width: min(72ch, calc(100% - 64px));
   margin: 0 auto;
-  padding: 32px 32px 40vh;
+  padding: 32px 0 40vh;
   caret-color: var(--accent);
 }
 .app .cm-editor .cm-line {
@@ -33,6 +35,14 @@
 .cm-focused .cm-selectionBackground,
 .cm-content ::selection {
   background: var(--selection) !important;
+}
+.app .cm-editor {
+  position: relative;
+}
+/* Above the content, so opaque code block backgrounds don't hide it. */
+.app .cm-editor .cm-selectionLayer {
+  z-index: 1 !important;
+  pointer-events: none;
 }
 .cm-placeholder {
   color: var(--text-faint);
@@ -346,7 +356,8 @@
 
 @media (max-width: 720px) {
   .app .cm-editor .cm-content {
-    padding: 20px 18px 40vh;
+    max-width: calc(100% - 36px);
+    padding: 20px 0 40vh;
   }
   .app .cm-editor .cm-scroller {
     font-size: 17px;
@@ -366,8 +377,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-family: var(--font-ui);
-  font-size: 0.9em;
+  font-family: var(--font-mono);
+  font-size: 0.82em;
   color: var(--text-faint);
 }
 .tm-cell-bar-inline {
@@ -392,6 +403,59 @@
   background: var(--accent-soft);
   color: var(--accent-text);
 }
+.tm-run-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  margin-right: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.tm-run-all:hover {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.tm-run-all svg {
+  width: 11px;
+  height: 11px;
+  fill: currentColor;
+  stroke: none;
+}
+.tm-run-all-sticky {
+  position: absolute;
+  top: 10px;
+  z-index: 5;
+  font-family: var(--font-mono);
+  font-size: 15px;
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+.tm-run-all-sticky-shown {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+.tm-run-all-sticky .tm-run-all {
+  margin: 0;
+  background: var(--bg-subtle);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+}
+.tm-run-all-sticky .tm-run-all:hover {
+  background: var(--accent-soft);
+}
 .tm-cell-run svg {
   width: 12px;
   height: 12px;
@@ -404,17 +468,6 @@
 }
 .tm-cell-running .tm-cell-info {
   color: var(--accent-text);
-  animation: tm-cell-pulse 1.2s ease-in-out infinite;
-}
-@keyframes tm-cell-pulse {
-  50% {
-    opacity: 0.45;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .tm-cell-running .tm-cell-info {
-    animation: none;
-  }
 }
 .tm-cell-info {
   font-variant-numeric: tabular-nums;
@@ -437,8 +490,36 @@
   font-family: var(--font-mono);
   font-size: 0.82em;
   line-height: 1.5;
-  white-space: pre-wrap;
   color: var(--text-muted);
+}
+.tm-cell-stream pre {
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
   max-height: 320px;
   overflow: auto;
+}
+.tm-cell-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.tm-cell-input span {
+  white-space: pre;
+  color: var(--text);
+}
+.tm-cell-input input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 8px;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  outline: none;
+}
+.tm-cell-input input:focus {
+  border-color: var(--accent);
 }

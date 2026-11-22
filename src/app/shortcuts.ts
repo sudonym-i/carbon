@@ -74,7 +74,7 @@ export function initShortcuts() {
       else if (k === 'e' && !e.shiftKey) toggleReading();
       else if (k === 'e' && e.shiftKey) showPages();
       else if (k === 'n' && !e.shiftKey) newNote();
-      else if (k === 'b' && !e.shiftKey) toggleSidebar();
+      else if (k === 's' && !e.shiftKey) toggleSidebar();
       else if (k === 'k' && !e.shiftKey) toggleLookup();
       else if (k === 'i' && e.shiftKey) insertImage();
       else if (k === ',') openSettings();

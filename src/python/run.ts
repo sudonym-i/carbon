@@ -12,8 +12,8 @@ import { current, dirOf, displayName, requireVault, store, tabs, vault, vaultKey
 import { toast } from '../app/ui';
 import { FileVault, parentDir } from '../vault';
 import { buildOutput, findCells, hash, imageExpr, Part, pngWidth, svgWidth, typstString } from './cells';
-import { Done, execCell, interruptKernel, onStream, shutdownAllKernels, shutdownKernel, startKernel } from './kernel';
-import { appendStream, endRun, runs, setCellRunner, setRun } from './status';
+import { Done, execCell, interruptKernel, kernelInput, onInput, onStream, shutdownAllKernels, shutdownKernel, startKernel } from './kernel';
+import { appendStream, endRun, runs, setCellRunner, setPrompt, setRun } from './status';
 
 const OUT_DIR = '.carbon/out';
 
@@ -127,6 +127,11 @@ async function runCell(view: EditorView, pos: number): Promise<boolean> {
     toast(String((e as Error)?.message ?? e), { kind: 'error', title: 'Could not run cell' });
     return false;
   } finally {
+    const kid = kernels.get(path);
+    if (kid && stopping.has(kid)) {
+      clearTimeout(stopping.get(kid));
+      stopping.delete(kid);
+    }
     runNote.delete(id);
     cancelled.delete(id);
     updateNote(path, () => ({ effects: endRun.of(id) }));
@@ -159,12 +164,35 @@ function cancelQueued(path: string) {
   for (const r of state?.field(runs, false) ?? []) if (r.state === 'queued') cancelled.add(r.id);
 }
 
+/** Kernels sent an interrupt whose cell has not stopped yet → force-stop timer. */
+const stopping = new Map<string, ReturnType<typeof setTimeout>>();
+/** How long a cell gets to honour KeyboardInterrupt before its kernel is killed. */
+const FORCE_STOP_MS = 2500;
+
+const isRunning = (path: string) => (noteState(path)?.field(runs, false) ?? []).some((r) => r.state === 'running');
+
+/** Kill a note's kernel: for a cell stuck in C code or swallowing KeyboardInterrupt. */
+function forceStop(path: string, kid: string) {
+  clearTimeout(stopping.get(kid));
+  stopping.delete(kid);
+  if (kernels.get(path) !== kid || !isRunning(path)) return;
+  kernels.delete(path);
+  shutdownKernel(kid).catch(() => undefined);
+  toast('The cell did not respond to the interrupt, so its kernel was stopped. Variables are cleared.', { title: 'Kernel stopped' });
+}
+
+/**
+ * Stop the running cell: KeyboardInterrupt first; if the cell is still running
+ * after a moment (or Stop is pressed again), the kernel is killed.
+ */
 export function interrupt() {
   const path = current.get();
   const kid = path && kernels.get(path);
   if (!path || !kid) return;
   cancelQueued(path);
+  if (stopping.has(kid)) return forceStop(path, kid);
   interruptKernel(kid).catch(() => undefined);
+  stopping.set(kid, setTimeout(() => forceStop(path, kid), FORCE_STOP_MS));
 }
 
 export async function restartKernel() {
@@ -197,8 +225,21 @@ export async function clearOutputs(view: EditorView) {
   }
 }
 
+/** Answer a cell waiting in `input()`. */
+function reply(runId: string, value: string | null) {
+  const path = runNote.get(runId);
+  const kid = path && kernels.get(path);
+  if (!path || !kid) return;
+  updateNote(path, () => ({ effects: setPrompt.of({ id: runId, prompt: null }) }));
+  kernelInput(kid, value).catch((e) => toast(String(e), { kind: 'error', title: 'Could not send input' }));
+}
+
 export function initPython() {
-  setCellRunner({ run: runCell, runAll, interrupt });
+  setCellRunner({ run: runCell, runAll, interrupt, reply });
+  onInput((id, text, password) => {
+    const path = runNote.get(id);
+    if (path) updateNote(path, () => ({ effects: setPrompt.of({ id, prompt: { text, password } }) }));
+  });
   onStream((id, text) => {
     const path = runNote.get(id);
     if (path) updateNote(path, () => ({ effects: appendStream.of({ id, text }) }));

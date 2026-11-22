@@ -52,6 +52,7 @@ pub fn run() {
       kernel::pip_list,
       kernel::kernel_start,
       kernel::kernel_exec,
+      kernel::kernel_input,
       kernel::kernel_interrupt,
       kernel::kernel_shutdown,
       kernel::kernel_shutdown_all

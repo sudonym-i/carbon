@@ -3,7 +3,7 @@ import { EditorView, keymap, drawSelection, dropCursor, highlightSpecialChars, p
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { search, searchKeymap, highlightSelectionMatches } from '@codemirror/search';
-import { livePreview, linkClick } from './livePreview';
+import { livePreview, linkClick, stickyRunAll } from './livePreview';
 import { runAllCommand, runCellCommand, runs } from '../python/status';
 
 /** Wrap the selection in a marker (`*bold*`), or unwrap it if already wrapped. */
@@ -73,6 +73,7 @@ export function editorExtensions(onChange: (state: EditorState, docChanged: bool
       { key: 'Shift-Enter', run: runCellCommand },
       { key: 'Mod-Shift-Enter', run: runAllCommand },
       { key: 'Enter', run: continueList },
+      { key: 'Mod-b', run: toggleWrap('*') },
       { key: 'Mod-i', run: toggleWrap('_') },
       { key: 'Mod-m', run: toggleWrap('$') },
       ...closeBracketsKeymap,
@@ -83,6 +84,7 @@ export function editorExtensions(onChange: (state: EditorState, docChanged: bool
     ]),
     runs,
     livePreview,
+    stickyRunAll,
     linkClick,
     EditorView.updateListener.of((u) => {
       if (u.docChanged || u.selectionSet) onChange(u.state, u.docChanged);

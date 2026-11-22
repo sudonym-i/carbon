@@ -37,7 +37,7 @@ const staticCommands: Item[] = [
   { group: 'View', label: 'Close tab', icon: icons.x, run: () => closeTab() },
   { group: 'View', label: 'Toggle preview (as exported to PDF)', icon: icons.book, keys: '⌘E', run: toggleReading },
   { group: 'View', label: 'Toggle light / dark theme', icon: icons.contrast, run: toggleTheme },
-  { group: 'View', label: 'Toggle sidebar', icon: icons.sidebar, keys: '⌘B', run: toggleSidebar },
+  { group: 'View', label: 'Toggle sidebar', icon: icons.sidebar, keys: '⌘S', run: toggleSidebar },
   { group: 'View', label: 'Show outline', icon: icons.outline, run: () => showTab('outline') },
   { group: 'Folder', label: 'Open folder…', icon: icons.folderOpen, keys: '⌘⇧O', run: openFolder },
   { group: 'Folder', label: 'Open file…', icon: icons.file, run: openFile },

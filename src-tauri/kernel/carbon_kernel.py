@@ -3,9 +3,14 @@ Carbon's Python kernel: runs note cells in one persistent namespace.
 
 Protocol: one JSON object per line.
   in  (stdin):  {"id": "...", "code": "..."}
+                {"type": "input_reply", "value": "...", "eof": false}
   out (stdout): {"type": "ready", "version": "3.12.1"}
                 {"type": "stream", "id": ..., "name": "stdout" | "stderr", "text": ...}
+                {"type": "input", "id": ..., "prompt": "...", "password": bool}
                 {"type": "done", "id": ..., "ok": bool, "count": n, "outputs": [...]}
+`input()`, `getpass()` and `sys.stdin` ask the note for a line ("input"); the
+reply comes back on stdin. Matplotlib uses an inline backend: `plt.show()` and
+`fig.show()` put the figure under the cell, like Jupyter.
 Outputs, in order: {"kind": "text", "text"}, {"kind": "error", "text"},
 {"kind": "result", "text"}, {"kind": "svg", "data"}, {"kind": "png", "data" (base64)}.
 
@@ -15,17 +20,26 @@ pointed at stderr so output from C extensions or subprocesses cannot corrupt it.
 
 import ast
 import base64
+import builtins
+import collections
+import getpass
+import importlib.abc
+import importlib.util
 import io
 import json
 import linecache
 import os
+import signal
 import sys
 import traceback
 
-os.environ.setdefault("MPLBACKEND", "Agg")
+os.environ["MPLBACKEND"] = "module://carbon_inline"
 
 _proto = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
 os.dup2(2, 1)
+_proto_in = sys.stdin
+# Protocol lines read while waiting for an input reply, handled afterwards.
+_backlog = collections.deque()
 
 
 def _send(msg):
@@ -116,13 +130,114 @@ def _display(obj, plain_kind):
     _run.text(plain_kind, text)
 
 
+# ---------------------------------------------------------------- matplotlib
+
+
+class _InlineBackend(importlib.abc.MetaPathFinder, importlib.abc.Loader):
+    """Provides `carbon_inline`, an Agg backend whose show() puts figures under
+    the cell. Built when matplotlib imports it, so matplotlib loads only if used."""
+
+    NAME = "carbon_inline"
+
+    def find_spec(self, name, path=None, target=None):
+        return importlib.util.spec_from_loader(name, self) if name == self.NAME else None
+
+    def create_module(self, spec):
+        return None
+
+    def exec_module(self, mod):
+        from matplotlib.backend_bases import FigureManagerBase  # noqa: PLC0415
+        from matplotlib.backends.backend_agg import FigureCanvasAgg  # noqa: PLC0415
+
+        class FigureManager(FigureManagerBase):
+            def show(self):  # fig.show()
+                _show_figure(self.canvas.figure)
+
+        class FigureCanvas(FigureCanvasAgg):
+            manager_class = FigureManager
+
+        def show(*args, **kwargs):  # plt.show()
+            _flush_figures()
+
+        mod.FigureCanvas = FigureCanvas
+        mod.FigureManager = FigureManager
+        mod.show = show
+
+
+def _show_figure(fig):
+    if _run is None:
+        return
+    _run.add({"kind": "svg", "data": _figure_svg(fig)})
+    plt = sys.modules.get("matplotlib.pyplot")
+    if plt is not None:
+        plt.close(fig)
+
+
+sys.meta_path.append(_InlineBackend())
+
+
 def _flush_figures():
     plt = sys.modules.get("matplotlib.pyplot")
     if plt is None:
         return
+    if _run is None:
+        return
     for num in plt.get_fignums():
         _run.add({"kind": "svg", "data": _figure_svg(plt.figure(num))})
     plt.close("all")
+
+
+# ---------------------------------------------------------------- input
+
+
+def _read_line():
+    """Next protocol line: one set aside earlier, else from stdin."""
+    return _backlog.popleft() if _backlog else _proto_in.readline()
+
+
+def _input(prompt="", password=False):
+    if _run is None:
+        raise EOFError("No input outside a running cell")
+    prompt = str(prompt)
+    _send({"type": "input", "id": _run.id, "prompt": prompt, "password": password})
+    while True:
+        line = _proto_in.readline()
+        if not line:
+            raise EOFError
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            continue
+        if msg.get("type") == "input_reply":
+            break
+        _backlog.append(line)
+    if msg.get("eof"):
+        raise EOFError
+    value = str(msg.get("value", ""))
+    echo = prompt + ("" if password else value) + "\n"
+    _run.text("text", echo)
+    _send({"type": "stream", "id": _run.id, "name": "stdout", "text": echo})
+    return value
+
+
+class _Stdin(io.TextIOBase):
+    """sys.stdin for cells: each line is asked for in the note."""
+
+    def readable(self):
+        return True
+
+    def readline(self, size=-1):
+        try:
+            return _input() + "\n"
+        except EOFError:
+            return ""
+
+    def read(self, size=-1):
+        return self.readline()
+
+
+def _getpass(prompt="Password: ", stream=None):
+    return _input(prompt, password=True)
 
 
 namespace = {"__name__": "__main__", "__builtins__": __builtins__, "display": display}
@@ -136,7 +251,9 @@ def _execute(code):
     linecache.cache[filename] = (len(code), None, code.splitlines(True), filename)
     tree = ast.parse(code, filename, "exec")
     last = None
-    if tree.body and isinstance(tree.body[-1], ast.Expr):
+    # A trailing `;` hides the last value, as in Jupyter.
+    quiet = code.rstrip().endswith(";")
+    if tree.body and isinstance(tree.body[-1], ast.Expr) and not quiet:
         last = ast.Expression(tree.body.pop().value)
     exec(compile(tree, filename, "exec"), namespace)
     if last is not None:
@@ -183,13 +300,18 @@ def _handle(msg):
 
 def main():
     global _run
+    # Python only turns SIGINT into KeyboardInterrupt if the parent left it at
+    # its default; an app launched with SIGINT ignored would make Stop a no-op.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
     sys.stdout = _Stream("stdout")
     sys.stderr = _Stream("stderr")
+    sys.stdin = _Stdin()
+    builtins.input = _input
+    getpass.getpass = _getpass
     _send({"type": "ready", "version": sys.version.split()[0]})
-    stdin = sys.stdin
     while True:
         try:
-            line = stdin.readline()
+            line = _read_line()
         except KeyboardInterrupt:
             continue  # interrupted while idle
         if not line:
@@ -201,6 +323,8 @@ def main():
             msg = json.loads(line)
         except ValueError:
             continue
+        if "code" not in msg:
+            continue  # a stray input reply
         try:
             _handle(msg)
         except KeyboardInterrupt:

@@ -349,7 +349,6 @@ pub fn kernel_start(app: tauri::AppHandle, kernels: tauri::State<Kernels>, id: S
     .arg("-u")
     .arg(script_path(&app)?)
     .current_dir(&cwd)
-    .env("MPLBACKEND", "Agg")
     .env("PYTHONIOENCODING", "utf-8")
     .stdin(Stdio::piped())
     .stdout(Stdio::piped())
@@ -386,6 +385,10 @@ pub fn kernel_start(app: tauri::AppHandle, kernels: tauri::State<Kernels>, id: S
           Some("stream") => {
             msg["kernel"] = json!(id);
             let _ = app.emit("kernel-output", msg);
+          }
+          Some("input") => {
+            msg["kernel"] = json!(id);
+            let _ = app.emit("kernel-input", msg);
           }
           Some("done") => {
             let rid = msg["id"].as_str().unwrap_or("").to_string();
@@ -427,6 +430,15 @@ pub fn kernel_exec(kernels: tauri::State<Kernels>, id: String, run_id: String, c
     rx
   };
   rx.recv().map_err(|_| "The kernel stopped.".to_string())
+}
+
+/// Answer a cell waiting in `input()`; `None` ends its input (EOFError).
+#[tauri::command]
+pub fn kernel_input(kernels: tauri::State<Kernels>, id: String, value: Option<String>) -> Result<(), String> {
+  let mut map = kernels.0.lock().unwrap();
+  let k = map.get_mut(&id).ok_or("The kernel is not running.")?;
+  let line = json!({ "type": "input_reply", "eof": value.is_none(), "value": value.unwrap_or_default() }).to_string();
+  writeln!(k.stdin, "{line}").and_then(|_| k.stdin.flush()).map_err(|e| e.to_string())
 }
 
 /// Stop the running cell (KeyboardInterrupt). Windows has no SIGINT for a

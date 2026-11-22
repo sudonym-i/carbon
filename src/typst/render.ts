@@ -163,12 +163,21 @@ function errorMessage(e: unknown): string {
  */
 const SPACING_RULES = '#set par(leading: 0.97em, spacing: 1.9em)';
 
+/** Containers whose `fill` paints a background behind their text. */
+const FILLED = ['block', 'box', 'rect', 'square', 'circle', 'ellipse', 'highlight'];
+
 function themeRules(style: RenderStyle): string {
+  const theme = `rgb("${style.color}")`;
   return [
-    `#set text(size: ${style.size}pt, fill: rgb("${style.color}"))`,
+    `#set text(size: ${style.size}pt, fill: ${theme})`,
     // Default strokes are black; tie them to the theme's text color instead.
-    `#set table(stroke: 0.5pt + rgb("${style.color}").transparentize(60%))`,
-    `#set line(stroke: 0.5pt + rgb("${style.color}"))`,
+    `#set table(stroke: 0.5pt + ${theme}.transparentize(60%))`,
+    `#set line(stroke: 0.5pt + ${theme})`,
+    // On a light background (a callout, a highlight) the theme's text color can
+    // be unreadable in dark mode. There, text that still has the theme color
+    // goes back to black, as in the PDF; colors the note sets itself are kept.
+    `#let carbon-on-fill(it) = context { let f = it.at("fill", default: none); if type(f) == color and luma(f).components().first() > 55% and text.fill == ${theme} { set text(fill: black); it } else { it } }`,
+    ...FILLED.map((el) => `#show ${el}: carbon-on-fill`),
   ].join('\n');
 }
 
