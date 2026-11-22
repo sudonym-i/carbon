@@ -24,6 +24,8 @@ export default defineConfig({
     { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /perf\.spec/ },
     { name: 'webkit', use: { ...devices['Desktop Safari'] }, testIgnore: /perf\.spec/ },
     { name: 'perf', use: { ...devices['Desktop Chrome'] }, testMatch: /perf\.spec/, fullyParallel: false },
+    // The macOS app runs in WKWebView: boot, typing, preview and render timings in WebKit (perf/results/webkit.json).
+    { name: 'perf-webkit', use: { ...devices['Desktop Safari'] }, testMatch: /perf\.spec/, fullyParallel: false },
   ],
   webServer: {
     command: `pnpm dev --port ${PORT} --strictPort`,
