@@ -11,7 +11,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { EditorState, Range, StateEffect, StateField, Text } from '@codemirror/state';
 import { Decoration, DecorationSet, EditorView, WidgetType } from '@codemirror/view';
 import { collectPreamble, Node, parse } from '../typst/parse';
-import { assetsKey, defaultsKey, RenderResult, RenderStyle, renderBlock, renderMath } from '../typst/render';
+import { assetsKey, currentNoteDir, defaultsKey, RenderResult, RenderStyle, renderBlock, renderMath } from '../typst/render';
 import { icons } from '../icons';
 import { Cell, collapseCR, findCells, isPython } from '../python/cells';
 import { cellRunner, RunInfo, runs } from '../python/status';
@@ -53,24 +53,55 @@ function toHex(color: string): string {
 
 // ---------------------------------------------------------------- widgets
 
-function fill(el: HTMLElement, p: Promise<RenderResult>, view: EditorView, fallback: string) {
+/**
+ * Finished renders, by snippet. CodeMirror destroys widgets that scroll out of
+ * the viewport and rebuilds them when they come back. Even a cached render
+ * resolves a promise, and that comes after CodeMirror has measured the new
+ * DOM. The widget gets measured empty (or as source text), then grows, and
+ * the editor moves the scroll position to make up for it. Scrolling up past a
+ * Python output or a rendered block would then keep getting pushed back down.
+ * Painting from here instead keeps a rebuilt widget at its real height from
+ * the start.
+ */
+const painted = new Map<string, RenderResult>();
+const MAX_PAINTED = 300;
+
+/** Errors are not kept: a missing file may turn up later. */
+function remember(id: string, res: RenderResult) {
+  if (!('svg' in res)) return;
+  painted.delete(id);
+  painted.set(id, res);
+  if (painted.size > MAX_PAINTED) painted.delete(painted.keys().next().value!);
+}
+
+/** Identifies one render: what kind, the snippet, its rules and the render style. */
+const paintId = (kind: 'math' | 'block', src: string, preamble: string, key: string) => `${kind}\0${currentNoteDir()}\0${key}\0${preamble}\0${src}`;
+
+function paintResult(el: HTMLElement, res: RenderResult, fallback: string) {
+  el.classList.remove('cb-loading');
+  if ('svg' in res) {
+    el.innerHTML = res.svg;
+    el.classList.remove('cb-error');
+  } else {
+    el.classList.add('cb-error');
+    el.textContent = '';
+    const src = document.createElement('code');
+    src.textContent = fallback;
+    const msg = document.createElement('div');
+    msg.className = 'cb-error-msg';
+    msg.textContent = res.error;
+    el.append(src, msg);
+  }
+}
+
+function fill(el: HTMLElement, id: string, render: () => Promise<RenderResult>, view: EditorView, fallback: string) {
+  const done = painted.get(id);
+  if (done) return paintResult(el, done, fallback);
   el.classList.add('cb-loading');
   el.textContent = fallback;
-  p.then((res) => {
-    el.classList.remove('cb-loading');
-    if ('svg' in res) {
-      el.innerHTML = res.svg;
-      el.classList.remove('cb-error');
-    } else {
-      el.classList.add('cb-error');
-      el.textContent = '';
-      const src = document.createElement('code');
-      src.textContent = fallback;
-      const msg = document.createElement('div');
-      msg.className = 'cb-error-msg';
-      msg.textContent = res.error;
-      el.append(src, msg);
-    }
+  render().then((res) => {
+    remember(id, res);
+    paintResult(el, res, fallback);
     view.requestMeasure();
   });
 }
@@ -106,8 +137,8 @@ class MathWidget extends WidgetType {
     const el = document.createElement(this.block ? 'div' : 'span');
     el.className = this.display ? 'cb-math cb-math-display' : 'cb-math cb-math-inline';
     // Block equations are laid out at full width so numbering sits at the margin.
-    const p = this.block ? renderBlock(this.src, currentStyle, this.preamble) : renderMath(this.src, currentStyle, this.preamble);
-    fill(el, p, view, sourceOf(this.src));
+    const render = () => (this.block ? renderBlock(this.src, currentStyle, this.preamble) : renderMath(this.src, currentStyle, this.preamble));
+    fill(el, paintId(this.block ? 'block' : 'math', this.src, this.preamble, this.key), render, view, sourceOf(this.src));
     selectOnClick(el, view, this.block ? 0 : 1);
     return el;
   }
@@ -131,7 +162,7 @@ class BlockWidget extends WidgetType {
   toDOM(view: EditorView) {
     const el = document.createElement('div');
     el.className = this.preview ? 'cb-block cb-preview' : 'cb-block';
-    fill(el, renderBlock(this.src, currentStyle, this.preamble), view, sourceOf(this.src));
+    fill(el, paintId('block', this.src, this.preamble, this.key), () => renderBlock(this.src, currentStyle, this.preamble), view, sourceOf(this.src));
     if (!this.preview) selectOnClick(el, view, 0);
     return el;
   }
@@ -377,20 +408,27 @@ class OutputWidget extends WidgetType {
     el.className = 'cb-block cb-output' + (this.stale ? ' cb-output-stale' : '');
     el.title = this.stale ? 'The cell changed since this output was produced' : '';
     const token = (el.dataset.render = String(Number(el.dataset.render ?? 0) + 1));
+    const id = paintId('block', this.src, this.preamble, this.key);
+    const done = painted.get(id);
+    if (done) return this.show(el, done);
     renderBlock(this.src, currentStyle, this.preamble).then((res) => {
+      remember(id, res);
       if (el.dataset.render !== token) return; // a newer output replaced it
-      if ('svg' in res) {
-        el.classList.remove('cb-error');
-        el.innerHTML = res.svg;
-      } else {
-        el.classList.add('cb-error');
-        const msg = document.createElement('div');
-        msg.className = 'cb-error-msg';
-        msg.textContent = res.error;
-        el.replaceChildren(msg);
-      }
+      this.show(el, res);
       view.requestMeasure();
     });
+  }
+  private show(el: HTMLElement, res: RenderResult) {
+    if ('svg' in res) {
+      el.classList.remove('cb-error');
+      el.innerHTML = res.svg;
+    } else {
+      el.classList.add('cb-error');
+      const msg = document.createElement('div');
+      msg.className = 'cb-error-msg';
+      msg.textContent = res.error;
+      el.replaceChildren(msg);
+    }
   }
   ignoreEvent() {
     return true;

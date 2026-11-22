@@ -65,6 +65,8 @@ export function setAssetLoader(load: ((path: string) => Promise<Uint8Array>) | n
 export function setNoteDir(dir: string) {
   noteDir = dir;
 }
+/** Folder of the open note; relative image paths in a render depend on it. */
+export const currentNoteDir = () => noteDir;
 
 /** Forget every loaded file (vault switched). */
 function resetAssets() {
