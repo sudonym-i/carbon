@@ -16,7 +16,8 @@ $typst.setCompilerInitOptions({ getModule: () => wasm });
 
 // Packages: the same loader as the app (minus IndexedDB): imports are
 // downloaded, with their dependencies, before each compilation.
-const { packageProviders, prefetchPackages } = await import('../src/typst/packages.ts');
+const { prefetchPackages } = await import('../src/typst/packages.ts');
+const { packageProviders } = await import('../src/typst/packageProviders.ts');
 // The fonts bundled with the app (src/typst/fonts), not the CDN defaults.
 const fontDir = `${root}src/typst/fonts/`;
 const fonts = readdirSync(fontDir).filter((f) => /\.(otf|ttf)$/.test(f)).map((f) => new Uint8Array(readFileSync(fontDir + f)));

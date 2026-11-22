@@ -7,9 +7,10 @@
  * archives are also stored in IndexedDB, so packages used once keep working
  * offline and load instantly on the next launch. Packages imported by other
  * packages are found by scanning the archives and fetched the same way.
+ *
+ * This runs next to the compiler (in the Typst worker, see engine.ts); the
+ * lookup panel only reads the list of stored packages.
  */
-import { MemoryAccessModel } from '@myriaddreamin/typst.ts';
-import { TypstSnippet } from '@myriaddreamin/typst.ts/contrib/snippet';
 
 const REGISTRY = 'https://packages.typst.org/preview/';
 const IMPORT_RE = /@preview\/([a-z0-9][a-z0-9-]*):(\d+\.\d+\.\d+)/g;
@@ -144,7 +145,7 @@ export async function prefetchPackages(src: string): Promise<void> {
 }
 
 /** Called by the compiler mid-compilation; misses only for imports built at runtime. */
-function pullSync(name: string, version: string): Uint8Array | undefined {
+export function pullSync(name: string, version: string): Uint8Array | undefined {
   const key = keyOf(name, version);
   const hit = archives.get(key);
   if (hit) return hit;
@@ -161,12 +162,6 @@ function pullSync(name: string, version: string): Uint8Array | undefined {
   } catch {
     return undefined;
   }
-}
-
-/** Compiler plugins to pass to `$typst.use(...)`. */
-export function packageProviders() {
-  const am = new MemoryAccessModel();
-  return [TypstSnippet.withAccessModel(am), TypstSnippet.fetchPackageBy(am, (spec) => (spec.namespace === 'preview' ? pullSync(spec.name, spec.version) : undefined))];
 }
 
 /** Packages available offline (`name-version`), newest first. */

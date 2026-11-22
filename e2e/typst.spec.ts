@@ -40,3 +40,20 @@ test('export writes a PDF to the chosen path', async ({ carbon, page }) => {
   await expect(page.locator('.toast')).toContainText('PDF exported');
   expect(await carbon.fake((t) => t.readText('/out/Paper.pdf').slice(0, 5))).toBe('%PDF-');
 });
+
+test('the compiler runs in a worker, and on this thread where workers are unavailable', async ({ carbon, page }) => {
+  // Bold and monospace text need fonts the compiler only reads when used.
+  const files = { '/n/a.typ': 'Inline $x^2$ here.\n\n#block[*bold* `mono`]\n\nend' };
+  await carbon.boot({ files, folder: '/n' });
+  await expect.poll(() => page.workers().length).toBe(1);
+  await page.locator('.cm-line').last().click();
+  await expect(page.locator('.cb-math-inline svg')).toHaveCount(1);
+  await expect(page.locator('.cb-block svg use')).not.toHaveCount(0);
+
+  await page.addInitScript(() => delete (window as any).Worker);
+  await page.reload();
+  await expect(page.locator('#status-typst')).toHaveAttribute('data-state', 'ready', { timeout: 60_000 });
+  await page.locator('.cm-line').last().click();
+  await expect(page.locator('.cb-block svg use')).not.toHaveCount(0);
+  expect(page.workers().length).toBe(0);
+});

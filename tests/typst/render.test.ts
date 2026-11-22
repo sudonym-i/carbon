@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { networkRequests, useLocalWasm } from '../support/typst-wasm';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as render from '../../src/typst/render';
@@ -68,10 +68,40 @@ describe('real Typst compiler', () => {
     expect(bundled.sort(), 'fonts in src/typst/fonts').toEqual(required);
   });
 
+  it('fonts/info.json matches the bundled fonts (else run node scripts/font-info.mjs)', async () => {
+    const pkg = resolve(HERE, '../../node_modules/@myriaddreamin/typst-ts-web-compiler/pkg/');
+    const wasm = await import(resolve(pkg, 'typst_ts_web_compiler.mjs'));
+    await wasm.default({ module_or_path: readFileSync(resolve(pkg, 'typst_ts_web_compiler_bg.wasm')) });
+    const builder = new wasm.TypstFontResolverBuilder();
+    const dir = resolve(HERE, '../../src/typst/fonts');
+    const files = readdirSync(dir).filter((f) => /\.(otf|ttf)$/.test(f)).sort();
+    const info = JSON.parse(readFileSync(resolve(dir, 'info.json'), 'utf8'));
+    expect(Object.keys(info).sort()).toEqual(files);
+    for (const f of files) expect(info[f], f).toEqual(JSON.parse(JSON.stringify(builder.get_font_info(new Uint8Array(readFileSync(resolve(dir, f)))))));
+  });
+
   it('renders inline math to SVG', async () => {
     const svg = svgOf(await render.renderMath('$x^2 + y^2$', style, ''));
     expect(svg).toMatch(/^<svg/);
     expect(svg).not.toContain('<foreignObject'); // selection layer stripped
+    // Inert script, per-snippet stylesheet and node ids are stripped too.
+    expect(svg).not.toMatch(/<script|<style|data-tid=/);
+    expect(svg).toMatch(/class="typst-doc"/); // the shared stylesheet's scope
+    expect(svg).toMatch(/<use [^>]*href="#g/); // glyphs still reference their defs
+  });
+
+  it('editor snippets go before queued page renders, and a newer page render replaces a queued one', async () => {
+    const done: string[] = [];
+    const track = <T>(name: string, p: Promise<T>) => p.then((r) => (done.push(name), r));
+    const first = track('pages 1', render.renderPages('= One', ''));
+    const second = track('pages 2', render.renderPages('= Two', ''));
+    const third = track('pages 3', render.renderPages('= Three', ''));
+    const math = track('math', render.renderMath('$q_1$', style, ''));
+    const [, r2, r3] = await Promise.all([first, second, third, math]);
+    // Page render 1 was already running; the snippet jumped the queue; 2 never ran.
+    expect(done.slice(0, 2)).toEqual(['pages 1', 'math']);
+    expect(r2).toBe(r3);
+    expect(svgOf(r3)).toMatch(/^<svg/);
   });
 
   it('caches identical snippets', async () => {
