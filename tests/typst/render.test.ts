@@ -25,16 +25,47 @@ const svgOf = (r: render.RenderResult) => {
 
 describe('real Typst compiler', () => {
   it('uses the bundled fonts, never the font CDN', async () => {
-    expect(render.bundledFonts.map((u) => u.split('/').pop())).toEqual(
-      expect.arrayContaining(['LibertinusSerif-Regular.otf', 'NewCMMath-Regular.otf', 'NewCM10-Regular.otf', 'DejaVuSansMono.ttf']),
-    );
-    expect(render.bundledFonts).toHaveLength(17);
     // Text in each family renders with real glyphs (an empty font set renders nothing).
-    for (const font of ['Libertinus Serif', 'New Computer Modern', 'DejaVu Sans Mono']) {
+    for (const font of ['Libertinus Serif', 'New Computer Modern', 'New Computer Modern Math', 'DejaVu Sans Mono']) {
       const svg = svgOf(await render.renderBlock(`#text(font: "${font}", fallback: false)[Hello]`, style, ''));
       expect(svg, font).toMatch(/<path|<use/);
     }
     expect(networkRequests).toEqual([]);
+  });
+
+  /**
+   * The app bundles exactly the fonts its defaults use: every built-in
+   * template, with the common markup, embeds each bundled font somewhere, and
+   * nothing else. Adding a template or setting that needs another font (or a
+   * font nothing needs) fails here.
+   */
+  it('bundles exactly the fonts the templates and default markup use', async () => {
+    const markup = [
+      '= Heading $x^2$\n== Sub',
+      'Text *strong* _emph_ *_both_* `raw` *`b`* _`i`_ *_`bi`_*',
+      '$x^2$ and $ sum_(k=1)^n k $',
+      '```py\nprint(1)\n```',
+      '#figure(table(columns: 2)[a][b], caption: [Cap])',
+      '#quote[q _t_]\n/ Term: def\n- item\n+ enum',
+    ].join('\n\n');
+    const embedded = new Set<string>();
+    for (const t of templates) {
+      const pdf = new TextDecoder('latin1').decode(await render.exportPdf(markup, templatePreamble(t, 'fonts')));
+      for (const m of pdf.matchAll(/\/FontName \/(?:[A-Z]{6}\+)?([A-Za-z0-9-]+)/g)) embedded.add(m[1]);
+    }
+    // What the defaults need: Libertinus Serif (Typst's default and most
+    // templates), New Computer Modern (Article, Two-column paper), the math
+    // font (Typst uses its Book weight, even in bold headings) and DejaVu Sans
+    // Mono (code, and the Manuscript template's bold / italic text).
+    const required = [
+      'DejaVuSansMono', 'DejaVuSansMono-Bold', 'DejaVuSansMono-BoldOblique', 'DejaVuSansMono-Oblique',
+      'LibertinusSerif-Bold', 'LibertinusSerif-BoldItalic', 'LibertinusSerif-Italic', 'LibertinusSerif-Regular',
+      'NewCM10-Bold', 'NewCM10-BoldItalic', 'NewCM10-Italic', 'NewCM10-Regular',
+      'NewCMMath-Book',
+    ];
+    const bundled = render.bundledFonts.map((u) => u.split('/').pop()!.split('?')[0].replace(/\.(otf|ttf)$/, ''));
+    expect([...embedded].sort(), 'fonts the defaults embed').toEqual(required);
+    expect(bundled.sort(), 'fonts in src/typst/fonts').toEqual(required);
   });
 
   it('renders inline math to SVG', async () => {
