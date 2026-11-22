@@ -4,13 +4,11 @@
  * status).
  */
 .app {
-  --gap: 8px;
-  --sidebar-inset: 8px;
   display: flex;
-  gap: var(--gap);
+  gap: var(--frame);
   height: 100vh;
   height: 100dvh;
-  padding: var(--gap);
+  padding: var(--frame);
   background: var(--bg-shell);
 }
 .scrim {
@@ -29,25 +27,15 @@ html.vibrancy .app {
   --traffic-lights: 88px; /* right edge of the zoom button plus breathing room, from the window edge */
   background: color-mix(in srgb, var(--bg-shell) 30%, transparent);
 }
-/* Line the document card up with the sidebar card so both header rows share
- * the traffic lights' centre line. */
-html.vibrancy .workspace,
-html.vibrancy .start {
-  margin-top: var(--sidebar-inset);
-}
-html.vibrancy .sidebar-top {
-  padding-left: calc(var(--traffic-lights) - var(--gap) - var(--sidebar-inset) + var(--space-2));
-}
+html.vibrancy .sidebar-top,
 html.vibrancy .app.sidebar-collapsed .tabbar {
-  padding-left: calc(var(--traffic-lights) - var(--gap) + var(--space-2));
+  padding-left: calc(var(--traffic-lights) - var(--frame) + var(--space-2));
 }
 
 /* ------------------------------------------------------------ sidebar card */
 .sidebar {
   flex-shrink: 0;
   width: var(--sidebar-w);
-  /* Extra breathing room so the card floats clear of the window edges. */
-  margin: var(--sidebar-inset);
   min-height: 0;
   overflow: hidden;
   background: var(--bg-sidebar);
@@ -61,8 +49,7 @@ html.vibrancy .app.sidebar-collapsed .tabbar {
 /* Collapsing slides the card away and lets the document take the space. */
 .app.sidebar-collapsed .sidebar {
   width: 0;
-  margin-left: 0;
-  margin-right: calc(-1 * var(--gap));
+  margin-right: calc(-1 * var(--frame));
   opacity: 0;
   box-shadow: none;
 }
@@ -980,13 +967,13 @@ html.vibrancy .app.sidebar-collapsed .tabbar {
   .sidebar,
   .app.sidebar-collapsed .sidebar {
     position: fixed;
-    inset: var(--gap) auto var(--gap) var(--gap);
+    inset: var(--frame) auto var(--frame) var(--frame);
     z-index: 50;
     width: min(var(--sidebar-w), 85vw);
     margin: 0;
     opacity: 1;
     box-shadow: var(--shadow-pop);
-    transform: translateX(calc(-100% - 2 * var(--gap)));
+    transform: translateX(calc(-100% - 2 * var(--frame)));
     transition: transform var(--dur) var(--ease-out);
   }
   .sidebar-inner,

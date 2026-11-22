@@ -5,12 +5,12 @@
 
 .lookup {
   position: fixed;
-  /* A second rounded frame on the backdrop, aligned with the main one. */
-  top: 8px;
-  right: 8px;
-  bottom: 8px;
+  /* A third card on the backdrop, inset like the sidebar and document. */
+  top: var(--frame);
+  right: var(--frame);
+  bottom: var(--frame);
   z-index: 50;
-  width: min(var(--lookup-w), calc(100vw - 16px));
+  width: min(var(--lookup-w), calc(100vw - 2 * var(--frame)));
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -31,7 +31,7 @@
 /* Docked beside the editor on wide screens; floating over it otherwise. */
 @media (min-width: 1100px) {
   .app.lookup-open {
-    padding-right: calc(var(--lookup-w) + 16px);
+    padding-right: calc(var(--lookup-w) + 2 * var(--frame));
   }
 }
 @media (max-width: 1099px) {
