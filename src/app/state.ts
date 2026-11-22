@@ -30,6 +30,30 @@ export function signal<T>(initial: T): Signal<T> {
   };
 }
 
+/**
+ * Coalesce bursts of calls (keystrokes) into one trailing call `wait` ms after
+ * the last, but at least every `maxWait` ms while calls keep coming.
+ * `flush()` runs a pending call now; `cancel()` drops it.
+ */
+export function debounce(fn: () => void, wait: number, maxWait = Infinity) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let first = 0; // when the pending burst started
+  const run = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    fn();
+  };
+  const call = () => {
+    const now = Date.now();
+    if (timer === undefined) first = now;
+    else clearTimeout(timer);
+    timer = setTimeout(run, Math.max(0, Math.min(wait, first + maxWait - now)));
+  };
+  call.flush = () => timer !== undefined && run();
+  call.cancel = () => (clearTimeout(timer), (timer = undefined));
+  return call;
+}
+
 export const store = {
   get(k: string) {
     try {
@@ -75,7 +99,10 @@ export interface Tab {
 export const tabs = signal<Tab[]>([]);
 export const activeTab = signal<number>(0);
 export const reading = signal(false);
-/** Latest editor state of the open note (drives outline and word count). */
+/**
+ * Latest editor state of the open note (drives outline and word count). Set on
+ * every edit: subscribers should debounce anything that reads the whole doc.
+ */
 export const editorState = signal<EditorState | null>(null);
 /** Transient message in the status bar ("Saving…", "Saved", …). */
 export const saveStatus = signal('');

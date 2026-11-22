@@ -12,7 +12,8 @@ const states = new Map<string, EditorState>(); // keeps undo history & cursor pe
 /** What Carbon last wrote to / read from each file, to tell our own writes from outside edits. */
 const known = new Map<string, string>();
 let saveTimer: number | undefined;
-let pendingSave: { path: string; content: string } | null = null;
+/** Unsaved edits: the note's latest state, read out only when the save runs. */
+let pendingSave: { path: string; state: EditorState } | null = null;
 let applyingExternal = false;
 
 function newState(doc: string) {
@@ -25,7 +26,7 @@ function onEditorChange(state: EditorState, docChanged: boolean) {
   if (!docChanged || !path) return;
   editorState.set(state);
   if (applyingExternal) return; // the change came from disk; nothing to save
-  pendingSave = { path, content: state.doc.toString() };
+  pendingSave = { path, state };
   saveStatus.set('Saving…');
   clearTimeout(saveTimer);
   saveTimer = window.setTimeout(flushSave, 400);
@@ -42,7 +43,7 @@ async function flushSave() {
   pendingSave = null;
   if (!job || !vault.get()) return;
   try {
-    await write(job.path, job.content);
+    await write(job.path, job.state.doc.toString());
     saveStatus.set('Saved');
   } catch (e) {
     saveStatus.set('Save failed');
