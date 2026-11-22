@@ -54,3 +54,28 @@ test.describe('editing and live preview', () => {
     await expect(page.locator('#status-save')).toHaveText('Saved');
   });
 });
+
+test.describe('live preview in larger notes', () => {
+  test('text scrolled into view in a long note gets decorated', async ({ carbon, page }) => {
+    const body = Array.from({ length: 400 }, (_, i) => `= Heading ${i}\n\nSome *bold ${i}* text.\n\n`).join('');
+    await carbon.boot({ files: { '/n/long.typ': body }, folder: '/n' });
+    await page.locator('.cm-scroller').evaluate((el) => (el.scrollTop = el.scrollHeight));
+    const last = page.locator('.cm-line', { hasText: 'bold 399' });
+    await expect(last).toHaveText('Some bold 399 text.');
+    await expect(page.locator('.cm-line.cb-h', { hasText: 'Heading 399' })).toBeVisible();
+  });
+
+  test('typing in a rule applies it to rendered math once typing pauses', async ({ carbon, page }) => {
+    await carbon.boot({ files: { '/n/r.typ': '#set text(size: 11pt)\n\n$ x $\n' }, folder: '/n' });
+    const svg = () => page.locator('.cb-math-display').innerHTML();
+    await expect(page.locator('.cb-math-display svg')).toBeVisible();
+    const before = await svg();
+    await page.locator('.cm-line', { hasText: '11pt' }).click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.type('0');
+    await expect.poll(svg).not.toBe(before);
+  });
+});
