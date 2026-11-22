@@ -5,7 +5,7 @@ import { icons } from '../icons';
 import { $, h, icon } from './dom';
 import { contextMenu, type MenuItem } from './menu';
 import { createFolder, createNoteIn, deleteFolder, deleteNote, openNote } from './notes';
-import { current, dirOf, displayName, editorState, files, folders, reading, vault, view } from './state';
+import { current, debounce, dirOf, displayName, editorState, files, folders, reading, vault, view } from './state';
 
 const mobile = window.matchMedia('(max-width: 720px)');
 
@@ -13,6 +13,7 @@ export function toggleSidebar() {
   const app = $('#app');
   if (mobile.matches) app.classList.toggle('sidebar-open');
   else app.classList.toggle('sidebar-collapsed');
+  refreshOutline();
 }
 
 function closeDrawer() {
@@ -156,10 +157,38 @@ function onFilesContextMenu(e: MouseEvent) {
 
 // ---------------------------------------------------------------- outline
 
+/** Heading levels and titles the outline shows, and where each heading starts now. */
+let shown: string | null = null;
+let positions: number[] = [];
+/** The outline is out of date with the editor (it is only kept current while visible). */
+let stale = true;
+
+function outlineVisible(): boolean {
+  if ($('#panel-outline').classList.contains('hidden')) return false;
+  const app = $('#app');
+  return mobile.matches ? app.classList.contains('sidebar-open') : !app.classList.contains('sidebar-collapsed');
+}
+
+/** Bring the outline up to date if anyone can see it; otherwise just remember it's stale. */
+function refreshOutline() {
+  if (!stale || !outlineVisible()) return;
+  stale = false;
+  scheduleOutline.cancel();
+  renderOutline();
+}
+
+// Parsing the outline re-reads the whole note: while typing, do it once the burst pauses.
+const scheduleOutline = debounce(refreshOutline, 200, 1000);
+
 function renderOutline() {
   const panel = $('#panel-outline');
   const state = editorState.get();
   const items = state ? outline(state.doc) : [];
+  // Typing usually only moves headings: keep the rows, update where they jump to.
+  positions = items.map((hd) => hd.pos);
+  const key = JSON.stringify(items.map((hd) => [hd.level, hd.title]));
+  if (key === shown) return;
+  shown = key;
   if (!items.length) {
     panel.replaceChildren(h('div', { class: 'empty' }, icon(icons.heading), h('span', {}, 'No headings yet')));
     return;
@@ -167,7 +196,7 @@ function renderOutline() {
   // Nest by heading level so indentation guides line up like the file tree.
   const root = h('div');
   const stack: { level: number; el: HTMLElement }[] = [{ level: 0, el: root }];
-  for (const hd of items) {
+  items.forEach((hd, i) => {
     while (stack.length > 1 && stack[stack.length - 1].level >= hd.level) stack.pop();
     const parent = stack[stack.length - 1].el;
     const row = h(
@@ -175,9 +204,11 @@ function renderOutline() {
       {
         class: 'tree-item outline-item',
         onclick: () => {
+          refreshOutline(); // edits since the last refresh may have moved it
+          const pos = Math.min(positions[i] ?? 0, view().state.doc.length);
           reading.set(false);
           closeDrawer();
-          view().dispatch({ selection: { anchor: hd.pos }, effects: EditorView.scrollIntoView(hd.pos, { y: 'start', yMargin: 40 }) });
+          view().dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'start', yMargin: 40 }) });
           view().focus();
         },
       },
@@ -186,7 +217,7 @@ function renderOutline() {
     const children = h('div', { class: 'tree-children', role: 'group' });
     parent.append(row, children);
     stack.push({ level: hd.level, el: children });
-  }
+  });
   // Drop empty child groups so guides only draw where there is nesting.
   root.querySelectorAll('.tree-children:empty').forEach((e) => e.remove());
   panel.replaceChildren(...root.children);
@@ -203,6 +234,7 @@ export function showTab(tab: 'files' | 'outline') {
   });
   $('#panel-files').classList.toggle('hidden', tab !== 'files');
   $('#panel-outline').classList.toggle('hidden', tab !== 'outline');
+  refreshOutline();
 }
 
 export function initSidebar() {
@@ -221,6 +253,15 @@ export function initSidebar() {
   folders.subscribe(renderFiles);
   current.subscribe(renderFiles);
   $('#panel-files').addEventListener('contextmenu', onFilesContextMenu);
-  editorState.subscribe(renderOutline);
-  mobile.addEventListener('change', () => $('#app').classList.remove('sidebar-open'));
+  let outlined: string | null = null; // note the outline is for
+  editorState.subscribe(() => {
+    stale = true;
+    // Another note (or none): show its outline right away rather than the last one's.
+    if (current.get() !== outlined) ((outlined = current.get()), refreshOutline());
+    else if (outlineVisible()) scheduleOutline();
+  });
+  mobile.addEventListener('change', () => {
+    $('#app').classList.remove('sidebar-open');
+    refreshOutline();
+  });
 }

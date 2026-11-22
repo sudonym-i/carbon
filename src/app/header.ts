@@ -1,7 +1,7 @@
 /** Per-note controls (reading view, export, empty-tab state) and status bar. */
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { $ } from './dom';
-import { current, displayName, editorState, reading, saveStatus, typstStatus, vault } from './state';
+import { current, debounce, displayName, editorState, reading, saveStatus, typstStatus, vault } from './state';
 import { icons } from '../icons';
 
 export function initHeader() {
@@ -43,13 +43,27 @@ export function initStatusBar() {
     if (msg === 'Saved') fade = window.setTimeout(() => save.classList.add('faded'), 1500);
   });
 
+  // Counting re-reads the whole note, so while typing it runs once the burst pauses
+  // (or every second); opening another note counts right away.
   const words = $('#status-words');
-  editorState.subscribe((state) => {
-    if (!state) return ((words.textContent = ''), (words.title = ''));
+  let counted: string | null = null; // note the count is for
+  const count = debounce(() => {
+    const state = editorState.get();
+    if (!state) return;
     const text = state.doc.toString();
     const n = text.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
     words.textContent = `${n.toLocaleString()} ${n === 1 ? 'word' : 'words'}`;
     words.title = `${text.length.toLocaleString()} characters`;
+  }, 150, 1000);
+  editorState.subscribe((state) => {
+    if (!state) {
+      count.cancel();
+      counted = null;
+      words.textContent = words.title = '';
+      return;
+    }
+    count();
+    if (current.get() !== counted) ((counted = current.get()), count.flush());
   });
 
   const typst = $('#status-typst');
