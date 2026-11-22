@@ -8,9 +8,9 @@
  * widgets.
  */
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { EditorState, Range, StateEffect, StateField, Text } from '@codemirror/state';
+import { ChangeSet, EditorState, Range, StateEffect, StateField, Text, Transaction } from '@codemirror/state';
 import { Decoration, DecorationSet, EditorView, WidgetType } from '@codemirror/view';
-import { collectPreamble, Node, parse } from '../typst/parse';
+import { collectPreamble, Edit, Node, parse, reparse } from '../typst/parse';
 import { assetsKey, currentNoteDir, defaultsKey, RenderResult, RenderStyle, renderBlock, renderMath } from '../typst/render';
 import { icons } from '../icons';
 import { Cell, collapseCR, findCells, isPython } from '../python/cells';
@@ -176,23 +176,25 @@ class RefWidget extends WidgetType {
   constructor(
     readonly label: string,
     readonly text: string,
-    readonly target: number | null,
+    /** Whether the note has `<label>`; where it is is looked up on click. */
+    readonly found: boolean,
   ) {
     super();
   }
   eq(o: RefWidget) {
-    return o.label === this.label && o.text === this.text && o.target === this.target;
+    return o.label === this.label && o.text === this.text && o.found === this.found;
   }
   toDOM(view: EditorView) {
     const el = document.createElement('span');
-    el.className = this.target === null ? 'cb-ref cb-ref-missing' : 'cb-ref-link';
+    el.className = this.found ? 'cb-ref-link' : 'cb-ref cb-ref-missing';
     el.textContent = this.text;
-    el.title = this.target === null ? `No label <${this.label}> in this note` : `@${this.label} · ⌘-click to jump`;
+    el.title = this.found ? `@${this.label} · ⌘-click to jump` : `No label <${this.label}> in this note`;
     el.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
-      if ((e.metaKey || e.ctrlKey) && this.target !== null) {
-        const anchor = Math.min(view.state.doc.length, this.target);
+      const target = (e.metaKey || e.ctrlKey) && this.found ? labelTarget(view.state, this.label) : null;
+      if (target !== null) {
+        const anchor = Math.min(view.state.doc.length, target);
         view.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'start', yMargin: 60 }) });
       } else {
         view.dispatch({ selection: { anchor: Math.min(view.state.doc.length, view.posAtDOM(el) + 1) } });
@@ -204,6 +206,13 @@ class RefWidget extends WidgetType {
   ignoreEvent() {
     return true;
   }
+}
+
+/** Where `<label>` points in the current note (heading, figure, equation, or the label itself). */
+function labelTarget(state: EditorState, label: string): number | null {
+  const text = state.doc.toString();
+  const nodes = parse(text);
+  return resolveLabels(text, nodes, collectPreamble(text, nodes)).get(label)?.pos ?? null;
 }
 
 type RefTarget = { pos: number; text: string };
@@ -498,15 +507,109 @@ const bullet = Decoration.replace({ widget: new BulletWidget() });
 
 const markerMark = mark('cb-marker');
 
-function build(state: EditorState): DecorationSet {
+/** Note-wide facts the decorations depend on, computed once per document (and run state). */
+interface Analysis {
+  text: string;
+  nodes: Node[];
+  /** Rules (#set, #show, #let, #import) that apply to every rendered snippet. */
+  preamble: string;
+  cells: Cell[];
+  cellByFrom: Map<number, Cell>;
+  outputByFrom: Map<number, Cell>;
+  runByPos: Map<number, RunInfo>;
+  /** Auto-numbering of `+` items, by node position. */
+  enumNumbers: Map<number, number>;
+  /** How `@label` prints for each label in the note; null when the note has no references. */
+  refTexts: Map<string, string> | null;
+}
+
+function runsByPos(state: EditorState): Map<number, RunInfo> {
+  const runByPos = new Map<number, RunInfo>();
+  for (const r of state.field(runs, false) ?? []) {
+    const prev = runByPos.get(r.pos);
+    // Several runs of one cell queued: show the one furthest along.
+    if (!prev || (prev.state === 'queued' && r.state === 'running')) runByPos.set(r.pos, r);
+  }
+  return runByPos;
+}
+
+function analyze(state: EditorState, text: string, nodes: Node[]): Analysis {
   const doc = state.doc;
-  const text = doc.toString();
-  const nodes = parse(text);
+  const preamble = collectPreamble(text, nodes);
+  const cells = findCells(text, nodes);
+
+  // Consecutive `+` items at the same indent count up.
+  const enumNumbers = new Map<number, number>();
+  const counters = new Map<number, { n: number; line: number }>();
+  let hasRefs = false;
+  for (const nd of nodes) {
+    if (nd.type === 'ref') hasRefs = true;
+    if (nd.type !== 'list' || nd.kind !== 'enum' || text[nd.from] !== '+') continue;
+    const l = doc.lineAt(nd.from);
+    const indent = nd.from - l.from;
+    const prev = counters.get(indent);
+    let continues = !!prev;
+    if (prev) {
+      for (let ln = prev.line + 1; ln < l.number && continues; ln++) {
+        const t = doc.line(ln).text;
+        if (t.trim() === '') continue;
+        const ind = t.length - t.trimStart().length;
+        if (ind <= indent && !t.trimStart().startsWith('+ ')) continues = false;
+      }
+    }
+    const n = continues ? prev!.n + 1 : 1;
+    counters.set(indent, { n, line: l.number });
+    for (const k of counters.keys()) if (k > indent) counters.delete(k);
+    enumNumbers.set(nd.from, n);
+  }
+
+  let refTexts: Map<string, string> | null = null;
+  if (hasRefs) {
+    refTexts = new Map();
+    for (const [name, t] of resolveLabels(text, nodes, preamble)) refTexts.set(name, t.text);
+  }
+
+  return {
+    text,
+    nodes,
+    preamble,
+    cells,
+    cellByFrom: new Map(cells.map((c) => [c.from, c])),
+    outputByFrom: new Map(cells.filter((c) => c.output).map((c) => [c.output!.from, c])),
+    runByPos: runsByPos(state),
+    enumNumbers,
+    refTexts,
+  };
+}
+
+/** Index of the first node starting at or after `pos`. */
+function firstNodeFrom(nodes: Node[], pos: number): number {
+  let lo = 0;
+  let hi = nodes.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (nodes[mid].from < pos) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * Decorations for the nodes starting in [from, to]. Callers pass ranges made
+ * of whole lines that contain every node overlapping them (see `expand`), so
+ * each node's decorations stay inside the range. `eqStart` is the number of
+ * display equations numbered before `from`; numbered ones are added to `counted`.
+ */
+function decorateRange(state: EditorState, an: Analysis, key: string, from: number, to: number, eqStart: number, out: Range<Decoration>[], counted: number[]) {
+  const doc = state.doc;
+  const { text, nodes, preamble, cells, cellByFrom, outputByFrom, runByPos, enumNumbers } = an;
   const sel = state.selection.ranges;
-  const key = styleKey();
-  const out: Range<Decoration>[] = [];
 
   const touches = (from: number, to: number) => sel.some((r) => r.from <= to && r.to >= from);
+  /** Mark decorations may not be empty (an unclosed ``` at the end, `#link("")`, `/ : d`). */
+  const markRange = (m: Decoration, from: number, to: number) => {
+    if (to > from) out.push(m.range(from, to));
+  };
   const lineSpan = (from: number, to: number): [number, number] => [doc.lineAt(from).from, doc.lineAt(to).to];
   const touchesLines = (from: number, to: number) => {
     const [a, b] = lineSpan(from, to);
@@ -523,49 +626,10 @@ function build(state: EditorState): DecorationSet {
     for (let ln = first; ln <= last; ln++) f(doc.line(ln), ln === first, ln === last);
   };
 
-  // Rules (#set, #show, #let, #import) apply to every rendered snippet.
-  const preamble = collectPreamble(text, nodes);
-  let labels: Map<string, RefTarget> | null = null;
-
-  // Python cells, their output regions and their running state.
-  const cells = findCells(text, nodes);
-  const cellByFrom = new Map<number, Cell>(cells.map((c) => [c.from, c]));
-  const outputByFrom = new Map<number, Cell>(cells.filter((c) => c.output).map((c) => [c.output!.from, c]));
-  const runByPos = new Map<number, RunInfo>();
-  for (const r of state.field(runs, false) ?? []) {
-    const prev = runByPos.get(r.pos);
-    // Several runs of one cell queued: show the one furthest along.
-    if (!prev || (prev.state === 'queued' && r.state === 'running')) runByPos.set(r.pos, r);
-  }
-
-  // Auto-numbering for `+` items: consecutive items at the same indent count up.
-  const enumNumbers = new Map<number, number>();
-  {
-    const counters = new Map<number, { n: number; line: number }>();
-    for (const nd of nodes) {
-      if (nd.type !== 'list' || nd.kind !== 'enum' || text[nd.from] !== '+') continue;
-      const l = doc.lineAt(nd.from);
-      const indent = nd.from - l.from;
-      const prev = counters.get(indent);
-      let continues = !!prev;
-      if (prev) {
-        for (let ln = prev.line + 1; ln < l.number && continues; ln++) {
-          const t = doc.line(ln).text;
-          if (t.trim() === '') continue;
-          const ind = t.length - t.trimStart().length;
-          if (ind <= indent && !t.trimStart().startsWith('+ ')) continues = false;
-        }
-      }
-      const n = continues ? prev!.n + 1 : 1;
-      counters.set(indent, { n, line: l.number });
-      for (const k of counters.keys()) if (k > indent) counters.delete(k);
-      enumNumbers.set(nd.from, n);
-    }
-  }
-
   let skipUntil = -1; // nodes inside a replaced block are not decorated
-  let equationIndex = 0; // display equations seen so far, for numbering
-  for (const nd of nodes) {
+  let equationIndex = eqStart; // display equations numbered so far
+  for (let ni = firstNodeFrom(nodes, from); ni < nodes.length && nodes[ni].from <= to; ni++) {
+    const nd = nodes[ni];
     if (nd.from < skipUntil) continue;
     const owner = outputByFrom.get(nd.from);
     if (owner) {
@@ -625,7 +689,7 @@ function build(state: EditorState): DecorationSet {
           if (last) cls += ' cb-codeblock-last';
           out.push(line(cls).range(l.from));
         });
-        out.push(mark('cb-codeblock-text').range(nd.openTo, nd.closeFrom));
+        markRange(mark('cb-codeblock-text'), nd.openTo, nd.closeFrom);
         if (active) {
           out.push(markerMark.range(nd.from, nd.openTo));
           if (nd.closeFrom < nd.to) out.push(markerMark.range(nd.closeFrom, nd.to));
@@ -637,6 +701,7 @@ function build(state: EditorState): DecorationSet {
       }
       case 'math': {
         // Continue equation numbering across separately rendered snippets.
+        if (nd.display) counted.push(nd.from);
         const src = nd.display ? `#counter(math.equation).update(${equationIndex++})\n${text.slice(nd.from, nd.to)}` : text.slice(nd.from, nd.to);
         const block = nd.display && ownsLines(nd.from, nd.to);
         const active = block ? touchesLines(nd.from, nd.to) : touches(nd.from, nd.to);
@@ -691,7 +756,7 @@ function build(state: EditorState): DecorationSet {
               const urlFrom = text.indexOf('"', nd.from) + 1;
               const urlTo = urlFrom + link[1].length;
               out.push(hide.range(nd.from, urlFrom));
-              out.push(linkMark.range(urlFrom, urlTo));
+              markRange(linkMark, urlFrom, urlTo);
               out.push(hide.range(urlTo, nd.to));
             }
           } else {
@@ -714,10 +779,9 @@ function build(state: EditorState): DecorationSet {
           out.push(mark('cb-ref').range(nd.from, nd.to));
           break;
         }
-        labels ??= resolveLabels(text, nodes, preamble);
         const name = text.slice(nd.from + 1, nd.to);
-        const target = labels.get(name);
-        out.push(Decoration.replace({ widget: new RefWidget(name, target?.text ?? `@${name}`, target?.pos ?? null) }).range(nd.from, nd.to));
+        const target = an.refTexts?.get(name);
+        out.push(Decoration.replace({ widget: new RefWidget(name, target ?? `@${name}`, target !== undefined) }).range(nd.from, nd.to));
         break;
       }
       case 'list': {
@@ -734,7 +798,7 @@ function build(state: EditorState): DecorationSet {
       case 'term': {
         const active = touches(nd.from, nd.to);
         out.push((active ? markerMark : hide).range(nd.from, nd.markTo));
-        out.push(mark('cb-strong').range(nd.markTo, nd.termTo));
+        markRange(mark('cb-strong'), nd.markTo, nd.termTo);
         if (!active) out.push(hide.range(nd.termTo, nd.to));
         else out.push(markerMark.range(nd.termTo, nd.to));
         break;
@@ -748,20 +812,189 @@ function build(state: EditorState): DecorationSet {
         break;
     }
   }
-  return Decoration.set(out, true);
+}
+
+/** What a decoration pass leaves behind for the next, incremental one. */
+interface Model {
+  an: Analysis;
+  key: string;
+  /** Positions of the display equations that were numbered, in order. */
+  counted: number[];
+}
+const models = new WeakMap<DecorationSet, Model>();
+
+function buildAll(state: EditorState, an: Analysis): DecorationSet {
+  const out: Range<Decoration>[] = [];
+  const counted: number[] = [];
+  const key = styleKey();
+  decorateRange(state, an, key, 0, state.doc.length, 0, out, counted);
+  const set = Decoration.set(out, true);
+  models.set(set, { an, key, counted });
+  return set;
+}
+
+type Span = [number, number];
+
+/**
+ * Grow ranges until each covers whole lines and every node and Python cell
+ * (with its output) that overlaps it, then merge them.
+ */
+function expand(spans: Span[], an: Analysis, doc: Text): Span[] {
+  const { nodes } = an;
+  const reach = new Int32Array(nodes.length);
+  for (let k = 0, max = -1; k < nodes.length; k++) reach[k] = max = Math.max(max, nodes[k].to);
+  const grown = spans.map(([f, t]): Span => {
+    let from = doc.lineAt(Math.max(0, Math.min(f, doc.length))).from;
+    let to = doc.lineAt(Math.max(0, Math.min(t, doc.length))).to;
+    for (let changed = true; changed; ) {
+      changed = false;
+      const grow = (a: number, b: number) => {
+        const la = doc.lineAt(a).from;
+        const lb = doc.lineAt(b).to;
+        if (la < from) (from = la), (changed = true);
+        if (lb > to) (to = lb), (changed = true);
+      };
+      // Nodes overlapping [from, to]: those starting in it, and earlier ones reaching into it.
+      for (let k = firstNodeFrom(nodes, to + 1) - 1; k >= 0 && (nodes[k].from >= from || reach[k] >= from); k--) {
+        if (nodes[k].to >= from) grow(nodes[k].from, nodes[k].to);
+      }
+      for (const c of an.cells) {
+        const end = c.output?.to ?? c.to;
+        if (c.from <= to && end >= from) grow(c.from, end);
+      }
+    }
+    return [from, to];
+  });
+  grown.sort((a, b) => a[0] - b[0]);
+  const merged: Span[] = [];
+  for (const s of grown) {
+    const last = merged[merged.length - 1];
+    if (last && s[0] <= last[1] + 1) last[1] = Math.max(last[1], s[1]);
+    else merged.push([s[0], s[1]]);
+  }
+  return merged;
+}
+
+/** The overall span of a transaction's changes, as a single edit. */
+function editOf(changes: ChangeSet): Edit {
+  let from = Infinity;
+  let toA = -1;
+  let toB = -1;
+  changes.iterChangedRanges((fA, tA, _fB, tB) => {
+    from = Math.min(from, fA);
+    toA = Math.max(toA, tA);
+    toB = Math.max(toB, tB);
+  });
+  return { from, toA, toB };
+}
+
+/**
+ * Update the decorations for a transaction, rebuilding only what it affects:
+ * the text the parser had to rescan, the lines under the old and new
+ * selection, cells whose run state changed, and nodes whose note-wide
+ * context changed (list numbers, reference texts, the first cell). Anything
+ * that affects the whole note (its rules, the render style, equation numbers)
+ * rebuilds everything.
+ */
+function updateDecorations(deco: DecorationSet, tr: Transaction, refresh: boolean): DecorationSet {
+  const state = tr.state;
+  const model = models.get(deco);
+  const runsChanged = tr.startState.field(runs, false) !== state.field(runs, false);
+  if (!model) {
+    const text = state.doc.toString();
+    return buildAll(state, analyze(state, text, parse(text)));
+  }
+
+  const dirty: Span[] = [];
+  let an = model.an;
+  if (tr.docChanged) {
+    const text = state.doc.toString();
+    const r = reparse(model.an.text, model.an.nodes, editOf(tr.changes), text);
+    an = analyze(state, text, r.nodes);
+    dirty.push([r.from, r.to]);
+  } else if (runsChanged) {
+    an = { ...an, runByPos: runsByPos(state) };
+  }
+  const key = styleKey();
+  if (refresh || key !== model.key || an.preamble !== model.an.preamble) return buildAll(state, an);
+
+  const map = (pos: number) => tr.changes.mapPos(pos, 1);
+  for (const r of tr.startState.selection.ranges) dirty.push([map(r.from), map(r.to)]);
+  for (const r of state.selection.ranges) dirty.push([r.from, r.to]);
+  if (runsChanged) {
+    for (const r of tr.startState.field(runs, false) ?? []) dirty.push([map(r.pos), map(r.pos)]);
+    for (const r of state.field(runs, false) ?? []) dirty.push([r.pos, r.pos]);
+  }
+  if (an !== model.an) {
+    // List numbers that changed.
+    const oldNumbers = new Map<number, number>();
+    for (const [pos, n] of model.an.enumNumbers) oldNumbers.set(map(pos), n);
+    for (const [pos, n] of an.enumNumbers) if (oldNumbers.get(pos) !== n) dirty.push([pos, pos]);
+    // References whose text changed.
+    const changedRefs = new Set<string>();
+    const names = new Set([...(model.an.refTexts?.keys() ?? []), ...(an.refTexts?.keys() ?? [])]);
+    for (const name of names) if (model.an.refTexts?.get(name) !== an.refTexts?.get(name)) changedRefs.add(name);
+    if (changedRefs.size || (model.an.refTexts === null) !== (an.refTexts === null)) {
+      for (const nd of an.nodes) if (nd.type === 'ref' && (an.refTexts === null || model.an.refTexts === null || changedRefs.has(an.text.slice(nd.from + 1, nd.to)))) dirty.push([nd.from, nd.to]);
+    }
+    // The first cell carries the "Run all" button.
+    const oldFirst = model.an.cells[0];
+    const newFirst = an.cells[0];
+    if ((oldFirst && map(oldFirst.from)) !== newFirst?.from) {
+      if (oldFirst) dirty.push([map(oldFirst.from), map(oldFirst.from)]);
+      if (newFirst) dirty.push([newFirst.from, newFirst.from]);
+    }
+  }
+  if (!dirty.length) return tr.docChanged ? attach(deco.map(tr.changes), { ...model, an }) : deco;
+
+  const spans = expand(dirty, an, state.doc);
+  const inSpans = (from: number, to: number) => spans.some(([a, b]) => from <= b && to >= a);
+  const oldCounted = model.counted.map(map);
+  const counted: number[] = [];
+  const add: Range<Decoration>[] = [];
+  let k = 0;
+  for (const [a, b] of spans) {
+    // Numbered equations before this span keep their numbers.
+    while (k < oldCounted.length && oldCounted[k] < a) counted.push(oldCounted[k++]);
+    const before = counted.length;
+    decorateRange(state, an, key, a, b, before, add, counted);
+    let old = 0;
+    while (k < oldCounted.length && oldCounted[k] <= b) (k++, old++);
+    // A numbered equation appeared or went away: every later number changes.
+    if (counted.length - before !== old) return buildAll(state, an);
+  }
+  while (k < oldCounted.length) counted.push(oldCounted[k++]);
+
+  const next = deco.map(tr.changes).update({
+    filter: (from, to) => !inSpans(from, to),
+    filterFrom: spans[0][0],
+    filterTo: spans[spans.length - 1][1],
+    add,
+    sort: true,
+  });
+  return attach(next, { an, key, counted });
+}
+
+function attach(set: DecorationSet, model: Model): DecorationSet {
+  models.set(set, model);
+  return set;
 }
 
 export const livePreview = StateField.define<DecorationSet>({
-  create: (state) => build(state),
+  create(state) {
+    const text = state.doc.toString();
+    return buildAll(state, analyze(state, text, parse(text)));
+  },
   update(deco, tr) {
+    let refresh = false;
     for (const e of tr.effects) {
       if (e.is(refreshRender)) {
         currentStyle = e.value;
-        return build(tr.state);
+        refresh = true;
       }
     }
-    if (tr.docChanged || tr.selection || tr.startState.field(runs, false) !== tr.state.field(runs, false)) return build(tr.state);
-    return deco;
+    if (!refresh && !tr.docChanged && !tr.selection && tr.startState.field(runs, false) === tr.state.field(runs, false)) return deco;
+    return updateDecorations(deco, tr, refresh);
   },
   provide: (f) => EditorView.decorations.from(f),
 });

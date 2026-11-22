@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { collectPreamble, parse, type Node } from '../../../src/typst/parse';
+import { collectPreamble, parse, reparse, type Node } from '../../../src/typst/parse';
 
 /** [type, source slice] for each node, which reads better than offsets. */
 const spans = (text: string) => parse(text).map((n) => [n.type, text.slice(n.from, n.to)]);
@@ -146,5 +146,83 @@ describe('parse: properties', () => {
     const t0 = performance.now();
     parse(big);
     expect(performance.now() - t0).toBeLessThan(1000);
+  });
+});
+
+describe('reparse (incremental)', () => {
+  /** Apply one edit and check the incremental result equals a full parse. */
+  const check = (before: string, from: number, to: number, insert: string) => {
+    const after = before.slice(0, from) + insert + before.slice(to);
+    const r = reparse(before, parse(before), { from, toA: to, toB: from + insert.length }, after);
+    expect(r.nodes).toEqual(parse(after));
+    return r;
+  };
+  const para = (i: number) => `= Heading ${i}\n\nText *strong ${i}* and _emph_ with $x^${i}$.\n\n- item\n+ enum\n\n`;
+  const doc = Array.from({ length: 40 }, (_, i) => para(i)).join('');
+
+  it('rescans only around a paragraph edit', () => {
+    const at = doc.indexOf('strong 20');
+    const r = check(doc, at, at, 'very ');
+    expect(r.from).toBeGreaterThan(at - 200);
+    expect(r.to).toBeLessThan(at + 200);
+  });
+
+  it('opening a code block rescans to its end', () => {
+    const at = doc.indexOf('= Heading 5');
+    const r = check(doc, at, at, '```\n');
+    expect(r.to).toBe(doc.length + 4);
+  });
+
+  it.each([
+    ['typing a closing star', 'Text *strong 3', '*'],
+    ['an unmatched dollar', 'with $x^3', '$'],
+    ['a backtick', 'and _emph', '`'],
+    ['a block comment', '= Heading 9', '/*'],
+    ['joining paragraphs', '\n\nText *strong 7', ' '],
+  ])('%s', (_name, needle, insert) => {
+    const at = doc.indexOf(needle) + needle.length;
+    check(doc, at, at, insert);
+  });
+
+  it('deletions and replacements across paragraphs', () => {
+    const a = doc.indexOf('strong 10');
+    check(doc, a, doc.indexOf('strong 12'), '');
+    check(doc, a, a + 30, '$ y $\n\n#table(columns: 2)[a][b]\n\n');
+  });
+
+  it('matches a full parse for random edits (property)', () => {
+    const typstish = fc.string({
+      unit: fc.constantFrom(...'*_`$#=-+/\\<>@[](){}"\n \ta1.:'.split(''), '\n\n', '```', '//', '/*', '*/', '#set ', '$ x $'),
+      maxLength: 40,
+    });
+    fc.assert(
+      fc.property(fc.array(typstish, { minLength: 1, maxLength: 12 }), typstish, fc.nat(), fc.nat(40), (parts, insert, at, len) => {
+        const before = parts.join('\n\n');
+        const from = at % (before.length + 1);
+        const to = Math.min(before.length, from + len);
+        check(before, from, to, insert);
+      }),
+      { numRuns: 3000 },
+    );
+  });
+
+  it('stays equal to a full parse over chains of edits (property)', () => {
+    const t = fc.string({ unit: fc.constantFrom(...'*_`$#=-+/\\<>@[](){}"\n \ta1.:'.split(''), '\n\n', '```', '/*', '*/', '$ x $', '= H', 'word '), maxLength: 60 });
+    const edit = fc.tuple(t, fc.nat(), fc.nat(60));
+    fc.assert(
+      fc.property(fc.array(t, { minLength: 1, maxLength: 20 }), fc.array(edit, { minLength: 1, maxLength: 6 }), (parts, edits) => {
+        let text = parts.join('\n\n');
+        let nodes = parse(text);
+        for (const [insert, at, len] of edits) {
+          const from = at % (text.length + 1);
+          const to = Math.min(text.length, from + len);
+          const after = text.slice(0, from) + insert + text.slice(to);
+          nodes = reparse(text, nodes, { from, toA: to, toB: from + insert.length }, after).nodes;
+          text = after;
+          expect(nodes).toEqual(parse(text));
+        }
+      }),
+      { numRuns: 1500 },
+    );
   });
 });

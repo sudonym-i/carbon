@@ -63,6 +63,16 @@ describe('live preview: cursor reveals markup', () => {
   });
 });
 
+describe('degenerate markup does not crash the editor', () => {
+  // These used to throw "Mark decorations may not be empty" from the decoration field.
+  it.each(['Some text\n\n```', 'Some text\n\n```python', 'x #link("") y', '/ : d'])('%j', (doc) => {
+    const v = make(doc, 0);
+    v.dispatch({ selection: { anchor: v.state.doc.length } });
+    v.dispatch({ changes: { from: v.state.doc.length, insert: '\n' } });
+    expect(v.state.doc.toString()).toBe(doc + '\n');
+  });
+});
+
 describe('outline', () => {
   it('lists headings with level and position', () => {
     const doc = '= One\ntext\n== Two *b*\n```\n= not\n```\n=== Three';

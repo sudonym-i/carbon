@@ -31,9 +31,30 @@ const isIdentChar = (c: string | undefined) => !!c && /[\p{L}\p{N}_-]/u.test(c);
 const isSpace = (c: string | undefined) => c === ' ' || c === '\t';
 
 export function parse(text: string): Node[] {
+  const { nodes, dangling } = scan(text, 0, Infinity, null);
+  danglingOf.set(nodes, dangling);
+  return nodes;
+}
+
+/**
+ * Per parse result: positions of `$` and backtick openers that found no closer.
+ * They scan to the end of the text, so an edit anywhere after them can give
+ * them one; `reparse` uses this to know when it must start from the top.
+ */
+const danglingOf = new WeakMap<Node[], number[]>();
+
+const byPosition = (a: Node, b: Node) => a.from - b.from || b.to - a.to;
+
+/**
+ * Scan from `start` (0, or a newline that begins a paragraph break). With
+ * `canStop`, the scan ends at the first paragraph break at or after `stopFrom`
+ * that `canStop` accepts; `end` is where it stopped.
+ */
+function scan(text: string, start: number, stopFrom: number, canStop: ((pos: number) => boolean) | null): { nodes: Node[]; end: number; dangling: number[] } {
   const nodes: Node[] = [];
+  const dangling: number[] = [];
   const n = text.length;
-  let i = 0;
+  let i = start;
 
   // Open emphasis markers within the current paragraph.
   let strongOpen = -1;
@@ -140,7 +161,10 @@ export function parse(text: string): Node[] {
     // Paragraph breaks reset unclosed inline markup.
     if (c === '\n') {
       const next = lineEndOf(i + 1);
-      if (text.slice(i + 1, next).trim() === '') resetInline();
+      if (text.slice(i + 1, next).trim() === '') {
+        resetInline();
+        if (canStop && i >= stopFrom && canStop(i)) return { nodes: nodes.sort(byPosition), end: i, dangling };
+      }
       i++;
       continue;
     }
@@ -254,6 +278,7 @@ export function parse(text: string): Node[] {
         i = close + 1;
         continue;
       }
+      dangling.push(i);
       i = k;
       continue;
     }
@@ -273,6 +298,7 @@ export function parse(text: string): Node[] {
         i = k + 1;
         continue;
       }
+      dangling.push(i);
       i++;
       continue;
     }
@@ -353,8 +379,117 @@ export function parse(text: string): Node[] {
     i++;
   }
 
-  nodes.sort((a, b) => a.from - b.from || b.to - a.to);
-  return nodes;
+  return { nodes: nodes.sort(byPosition), end: n, dangling };
+}
+
+/** For each node, the furthest `to` among it and the nodes before it. */
+function reachOf(nodes: Node[]): Int32Array {
+  const reach = new Int32Array(nodes.length);
+  let max = -1;
+  for (let k = 0; k < nodes.length; k++) reach[k] = max = Math.max(max, nodes[k].to);
+  return reach;
+}
+
+/** Whether `pos` lies strictly inside one of `nodes` (sorted by `from`). */
+function inside(nodes: Node[], reach: Int32Array, pos: number): boolean {
+  // Last node starting before pos.
+  let lo = 0;
+  let hi = nodes.length - 1;
+  let k = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (nodes[mid].from < pos) (k = mid), (lo = mid + 1);
+    else hi = mid - 1;
+  }
+  return k >= 0 && reach[k] > pos;
+}
+
+/** A paragraph break: a newline followed by a blank line. Returns the blank line's end, or -1. */
+function breakAt(text: string, pos: number): number {
+  if (text[pos] !== '\n') return -1;
+  let e = text.indexOf('\n', pos + 1);
+  if (e < 0) e = text.length;
+  return text.slice(pos + 1, e).trim() === '' ? e : -1;
+}
+
+/** `nd` moved by `d` (written out per type: much faster than a generic copy for thousands of nodes). */
+function shift(nd: Node, d: number): Node {
+  const from = nd.from + d;
+  const to = nd.to + d;
+  switch (nd.type) {
+    case 'heading':
+      return { type: 'heading', from, to, level: nd.level, markTo: nd.markTo + d };
+    case 'raw':
+      return { type: 'raw', from, to, ticks: nd.ticks };
+    case 'codeblock':
+      return { type: 'codeblock', from, to, lang: nd.lang, openTo: nd.openTo + d, closeFrom: nd.closeFrom + d };
+    case 'math':
+      return { type: 'math', from, to, display: nd.display };
+    case 'list':
+      return { type: 'list', from, to, kind: nd.kind };
+    case 'term':
+      return { type: 'term', from, markTo: nd.markTo + d, termTo: nd.termTo + d, to };
+    case 'code':
+      return { type: 'code', from, to, kind: nd.kind };
+    default:
+      return { type: nd.type, from, to };
+  }
+}
+
+/** One edit: `[from, toA)` in the old text became `[from, toB)` in the new text. */
+export interface Edit {
+  from: number;
+  toA: number;
+  toB: number;
+}
+
+/**
+ * Parse `text` after an edit, reusing `prev` (the nodes of `prevText`).
+ *
+ * The scanner keeps no state across a paragraph break that no node spans, so
+ * only the stretch between the last such break before the edit and the first
+ * one after it is scanned again; nodes outside it are reused (shifted).
+ * Returns the nodes and that rescanned window, in new-text positions.
+ */
+export function reparse(prevText: string, prev: Node[], edit: Edit, text: string): { nodes: Node[]; from: number; to: number } {
+  const delta = edit.toB - edit.toA;
+  const reach = reachOf(prev);
+
+  // An unmatched `$` or backtick before the edit scans to the end of the text
+  // for its closer; the edit may give it one, so then scan from the top.
+  const prevDangling = danglingOf.get(prev);
+  let start = 0;
+  if (prevDangling && !(prevDangling.length && prevDangling[0] < edit.from)) {
+    for (let x = prevText.lastIndexOf('\n', edit.from - 1), steps = 0; x >= 0 && steps < 5000; x = prevText.lastIndexOf('\n', x - 1), steps++) {
+      const blankEnd = breakAt(prevText, x);
+      if (blankEnd >= 0 && blankEnd < edit.from && !inside(prev, reach, x)) {
+        start = x;
+        break;
+      }
+    }
+  }
+
+  const { nodes: window, end, dangling } = scan(text, start, edit.toB, (pos) => {
+    const old = pos - delta;
+    return old >= edit.toA && !inside(prev, reach, old);
+  });
+
+  const nodes: Node[] = [];
+  for (const nd of prev) {
+    if (nd.from >= start) break;
+    nodes.push(nd);
+  }
+  nodes.push(...window);
+  if (end < text.length) {
+    const oldEnd = end - delta;
+    let k = prev.length;
+    while (k > 0 && prev[k - 1].from > oldEnd) k--;
+    for (; k < prev.length; k++) nodes.push(delta ? shift(prev[k], delta) : prev[k]);
+    // The old scan from the same break found the same openers after it.
+    for (const d of prevDangling ?? []) if (d > oldEnd) dangling.push(d + delta);
+  }
+  danglingOf.set(nodes, dangling);
+  return { nodes, from: start, to: end };
 }
 
 /** All `#set` / `#show` / `#let` / `#import` rules, joined, for rendering snippets. */
