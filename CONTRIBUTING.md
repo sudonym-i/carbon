@@ -46,12 +46,57 @@ pnpm check:typst                                  # reference, settings and temp
 cargo check --manifest-path src-tauri/Cargo.toml  # Rust shell
 ```
 
+Then run the tests (see [Testing](#testing)):
+
+```bash
+pnpm test        # unit + integration, a few seconds
+pnpm test:e2e    # browser tests (Chromium + WebKit)
+```
+
 Run `pnpm check:typst` whenever you touch `src/typst/ref/`,
 `src/typst/settings.ts` or `src/typst/templates.ts`: every example in the
 reference must compile on its own.
 
 Then try the change in the running app. Most of Carbon is UI, and the editor's
 behavior around the cursor is easy to break in ways a type check won't catch.
+
+## Testing
+
+| Command | What it covers | Needs |
+| --- | --- | --- |
+| `pnpm test` | Unit tests (`tests/unit/`) and integration tests (`tests/integration/`) | — |
+| `pnpm test:typst` | The real Typst compiler: snippets, page preview, PDF export, showcase under every template | Network once, for fonts |
+| `pnpm test:e2e` | The web UI in Chromium and WebKit, driven by Playwright (`e2e/`) | `pnpm exec playwright install chromium webkit` |
+| `pnpm test:rust` | Interpreter and virtualenv resolution in `src-tauri/src/kernel.rs` | — |
+| `pnpm test:py` | The Python kernel's JSON-lines protocol | Python 3 (matplotlib optional) |
+| `pnpm test:coverage` | Unit + integration with a coverage report in `coverage/` | — |
+| `pnpm perf` | Timings and sizes in `perf/results/`, checked against `perf/budgets.json` | Playwright Chromium |
+| `pnpm test:all` | Everything above except perf | All of the above |
+
+**No Tauri in tests.** Integration and E2E tests run the real frontend against
+a fake Tauri backend (`tests/support/fakeTauri/`): an in-memory disk, scripted
+open/save dialogs, an event bus and fake Python kernels. Every `invoke()` the
+app makes goes through it; an unknown command throws, so add new commands
+there when the app starts using them. In E2E tests, `window.__carbonTest` is
+that backend: seed files with `carbon.boot({ files, folder })`, queue dialog
+answers with `t.dialog.open.push(path)`, and simulate other programs with
+`t.fs.externalWrite(path, text)`.
+
+**Typst in tests.** Unit and integration tests stub the renderer; the `typst`
+project and E2E use the real compiler. Its fonts are cached in
+`.cache/typst-fonts/` after the first run, and E2E never reaches the network
+(fonts come from that cache; Typst Universe requests are blocked).
+
+**Known bugs** are pinned with `it.fails(...)` and a comment; remove `.fails`
+when fixing them.
+
+**Performance.** `pnpm perf` measures core functions (parser, search, cell
+output), editor updates on 20 KB / 200 KB notes, Typst compile times, browser
+latencies (boot, keystroke to paint, equation render, note switch, page
+preview, heap) and bundle size. `pnpm perf:report` prints the table;
+`node scripts/perf-report.mjs --save-baseline` stores a baseline to compare
+later runs with. Raise a budget in `perf/budgets.json` only with a reason in
+the pull request.
 
 ## Code style
 

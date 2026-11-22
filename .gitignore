@@ -1,3 +1,11 @@
 node_modules
 dist
 .DS_Store
+
+# Test output and caches
+.cache/
+coverage/
+perf/results/
+playwright-report/
+test-results/
+e2e/.fake-tauri.js

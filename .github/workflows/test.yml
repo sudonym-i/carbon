@@ -1,0 +1,148 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '0 4 * * *' # nightly: network-dependent tests
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: 24
+
+jobs:
+  checks:
+    name: Type check, unit, integration, Typst
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 12 }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '${{ env.NODE_VERSION }}'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Typst fonts cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/typst-fonts
+          key: typst-fonts-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: typst-fonts-
+      - run: pnpm build
+      - run: pnpm typecheck:tests
+      - run: pnpm test:coverage
+      - run: pnpm test:typst
+      - run: pnpm check:typst
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: coverage, path: coverage/, retention-days: 14 }
+
+  e2e:
+    name: E2E (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 12 }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '${{ env.NODE_VERSION }}'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Typst fonts cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/typst-fonts
+          key: typst-fonts-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: typst-fonts-
+      - run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
+      - run: pnpm exec playwright test --project ${{ matrix.browser }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report-${{ matrix.browser }}
+          path: playwright-report/
+          retention-days: 14
+
+  native:
+    name: Rust shell and Python kernel (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tauri Linux dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install matplotlib
+      - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - run: python -m unittest discover -s src-tauri/kernel/tests -v
+
+  perf:
+    name: Performance (report only)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 12 }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '${{ env.NODE_VERSION }}'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Typst fonts cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/typst-fonts
+          key: typst-fonts-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: typst-fonts-
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec vitest run --project perf
+      - run: pnpm build && node scripts/bundle-size.mjs
+      - run: pnpm exec playwright test --project perf
+      - name: Budget report
+        run: |
+          node scripts/perf-report.mjs --markdown --warn >> "$GITHUB_STEP_SUMMARY"
+          node scripts/perf-report.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: perf-results, path: perf/results/, retention-days: 90 }
+
+  nightly:
+    name: Nightly (network)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 12 }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '${{ env.NODE_VERSION }}'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: pip into a shared .venv (real PyPI)
+        run: cargo test --manifest-path src-tauri/Cargo.toml -- --ignored
+      - name: Reference examples incl. live Universe packages
+        run: pnpm check:typst

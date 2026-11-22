@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import { bootApp, until } from '../support/app';
+
+describe('images', () => {
+  it('insert-image copies outside files into assets/ and inserts a relative path', async () => {
+    const app = await bootApp({ folder: '/n', files: { '/n/sub/a.typ': 'text', '/n/assets/photo.png': new Uint8Array([1]), '/elsewhere/photo.png': new Uint8Array([2]) } });
+    app.fake.dialog.open.push(['/elsewhere/photo.png', '/n/assets/photo.png']);
+    const { insertImage } = await import('../../src/app/images');
+    await insertImage();
+    expect([...app.fake.fs.read('/n/assets/photo 2.png')]).toEqual([2]);
+    expect(app.view().state.doc.toString()).toBe('text\n#image("../assets/photo 2.png")\n#image("../assets/photo.png")\n');
+  });
+
+  it('pasting an image saves it with a timestamped name', async () => {
+    const app = await bootApp({ folder: '/n', files: { '/n/a.typ': '' } });
+    const file = new File([new Uint8Array([137, 80, 78, 71])], 'image.png', { type: 'image/png' });
+    const event = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent;
+    Object.defineProperty(event, 'clipboardData', { value: { files: [file] } });
+    app.view().contentDOM.dispatchEvent(event);
+    const doc = await until(() => app.view().state.doc.toString().match(/#image\("assets\/pasted [\d-]+ [\d.]+\.png"\)/), { message: 'inserted' });
+    const path = '/n/' + /"(.*)"/.exec(doc[0])![1];
+    expect([...app.fake.fs.read(path)]).toEqual([137, 80, 78, 71]);
+  });
+
+  it('single-file mode refuses with a toast', async () => {
+    const app = await bootApp({ file: '/n/a.typ', files: { '/n/a.typ': '' } });
+    const { insertImage } = await import('../../src/app/images');
+    await insertImage();
+    expect(app.toasts().join()).toMatch(/Open the folder to add images/);
+  });
+});
+
+describe('export', () => {
+  it('asks for a path next to the note and writes the PDF', async () => {
+    const app = await bootApp({ folder: '/n', files: { '/n/sub/Paper.typ': '= Paper' } });
+    app.fake.dialog.save.push('/out/Paper.pdf');
+    app.fake.fs.mkdir('/out');
+    const { openExportDialog } = await import('../../src/app/reading');
+    openExportDialog();
+    const dlg = (await until(() => document.querySelector('.export-dialog'))) as HTMLDialogElement;
+    dlg.close('export');
+    await until(() => app.fake.fs.exists('/out/Paper.pdf'), { message: 'pdf' });
+    expect(app.fake.fs.readText('/out/Paper.pdf')).toMatch(/^%PDF/);
+    expect(app.fake.dialog.asked.at(-1)).toMatchObject({ kind: 'save', options: { defaultPath: '/n/sub/Paper.pdf' } });
+    await until(() => app.toasts().join().includes('PDF exported'));
+  });
+
+  it('cancelling the save dialog writes nothing', async () => {
+    const app = await bootApp({ folder: '/n', files: { '/n/a.typ': '' } });
+    const { openExportDialog } = await import('../../src/app/reading');
+    openExportDialog();
+    ((await until(() => document.querySelector('.export-dialog'))) as HTMLDialogElement).close('export');
+    await until(() => app.fake.dialog.asked.length === 1);
+    expect([...app.fake.fs.files.keys()].filter((p) => p.endsWith('.pdf'))).toEqual([]);
+  });
+});
+
+describe('folder Typst settings', () => {
+  it('loads .carbon/typst.json and applies it to rendering', async () => {
+    const settings = { values: { 'text.font': 'Libertinus Serif' }, custom: '#show heading: smallcaps' };
+    await bootApp({ folder: '/n', files: { '/n/a.typ': '', '/n/.carbon/typst.json': JSON.stringify(settings) } });
+    const render = await import('../../src/typst/render');
+    await until(() => (render.setDefaults as any).mock.calls.some((c: any[]) => c[0].preview.includes('#show heading: smallcaps')), { message: 'defaults applied' });
+  });
+
+  it('corrupt settings fall back to empty', async () => {
+    const app = await bootApp({ folder: '/n', files: { '/n/a.typ': '', '/n/.carbon/typst.json': '{nope' } });
+    expect(app.state.vault.get()).not.toBeNull();
+    expect(app.toasts().filter((t) => /error/i.test(t))).toEqual([]);
+  });
+});

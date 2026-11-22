@@ -168,6 +168,10 @@ pnpm app            # run the desktop app with hot reload (Vite + Tauri)
 | `pnpm app:build` | Build a release bundle |
 | `pnpm dev` | Serve only the web UI on <http://localhost:5173>; opening files needs the desktop app |
 | `pnpm build` | Type-check and build the web UI into `dist/` |
+| `pnpm test` | Unit and integration tests |
+| `pnpm test:e2e` | Browser tests of the web UI (Chromium + WebKit) |
+| `pnpm test:all` | Every test suite (see [CONTRIBUTING.md](CONTRIBUTING.md#testing)) |
+| `pnpm perf` | Performance measurements against `perf/budgets.json` |
 | `pnpm check:typst` | Compile every reference example, symbol, settings field and template with the bundled Typst compiler (0.14) |
 | `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored` | Python environment test; needs Python 3 and network access |
 
@@ -205,6 +209,9 @@ including the offline reference, is about 210 KB gzipped.
 | `src-tauri/src/` | Tauri shell: plugins, file-open handling, Python kernel processes |
 | `src-tauri/kernel/carbon_kernel.py` | Python side of the cell kernel (JSON lines over stdio) |
 | `scripts/check-typst.mjs` | The `pnpm check:typst` script |
+| `tests/`, `e2e/` | Unit, integration, Typst and performance tests; Playwright E2E tests |
+| `tests/support/fakeTauri/` | Fake Tauri backend used by integration and E2E tests |
+| `perf/budgets.json` | Performance budgets checked by `pnpm perf` |
 
 ## Contributing
 

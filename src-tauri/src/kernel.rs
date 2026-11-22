@@ -464,6 +464,138 @@ pub fn kernel_shutdown_all(kernels: tauri::State<Kernels>) {
 mod tests {
   use super::*;
 
+  /// A fresh, empty temp folder for one test.
+  fn temp(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("carbon-test-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+  }
+
+  /// `<dir>/<venv>/bin/python` (or `Scripts\python.exe`) as an empty file, plus pyvenv.cfg.
+  fn fake_venv(dir: &Path, venv: &str) -> PathBuf {
+    let mut p = dir.join(venv);
+    std::fs::create_dir_all(p.join(VENV_BIN[0])).unwrap();
+    std::fs::write(p.join("pyvenv.cfg"), "home = /usr/bin\n").unwrap();
+    for part in VENV_BIN {
+      p.push(part);
+    }
+    std::fs::write(&p, "").unwrap();
+    p
+  }
+
+  #[test]
+  fn venv_python_prefers_dot_venv_then_venv_then_env() {
+    let dir = temp("venv-order");
+    assert_eq!(venv_python(&dir), None);
+    let env = fake_venv(&dir, "env");
+    assert_eq!(venv_python(&dir), Some(env));
+    let venv = fake_venv(&dir, "venv");
+    assert_eq!(venv_python(&dir), Some(venv));
+    let dot = fake_venv(&dir, ".venv");
+    assert_eq!(venv_python(&dir), Some(dot));
+    std::fs::remove_dir_all(&dir).unwrap();
+  }
+
+  #[test]
+  fn env_of_recognises_virtualenvs_and_conda() {
+    let dir = temp("env-of");
+    let py = fake_venv(&dir, ".venv");
+    assert_eq!(env_of(&py), Some(dir.join(".venv")));
+
+    let conda = dir.join("conda");
+    std::fs::create_dir_all(conda.join("conda-meta")).unwrap();
+    std::fs::create_dir_all(conda.join("bin")).unwrap();
+    assert_eq!(env_of(&conda.join("bin").join("python")), Some(conda.clone()));
+
+    let plain = dir.join("usr");
+    std::fs::create_dir_all(plain.join("bin")).unwrap();
+    assert_eq!(env_of(&plain.join("bin").join("python3")), None);
+    std::fs::remove_dir_all(&dir).unwrap();
+  }
+
+  #[test]
+  fn resolve_python_precedence() {
+    let root = temp("resolve");
+    // The folder's .venv wins over the machine's Python when nothing is configured.
+    let shared = fake_venv(&root, ".venv");
+    assert_eq!(resolve_python("", &root).unwrap(), shared);
+    assert_eq!(resolve_python("   ", &root).unwrap(), shared);
+
+    // A configured env folder resolves to its interpreter.
+    let other = temp("resolve-other");
+    let other_py = fake_venv(&other, "venv");
+    assert_eq!(resolve_python(other.to_str().unwrap(), &root).unwrap(), other_py);
+    assert_eq!(resolve_python(other.join("venv").to_str().unwrap(), &root).unwrap(), other_py);
+    // A configured interpreter file is used as is.
+    assert_eq!(resolve_python(other_py.to_str().unwrap(), &root).unwrap(), other_py);
+
+    // Errors name what is wrong.
+    let missing = root.join("nope").join("python");
+    assert!(resolve_python(missing.to_str().unwrap(), &root).unwrap_err().contains("does not exist"));
+    let empty = temp("resolve-empty");
+    assert!(resolve_python(empty.to_str().unwrap(), &root).unwrap_err().contains("No Python found"));
+    assert!(resolve_python("carbon-no-such-python-xyz", &root).unwrap_err().contains("Could not find"));
+    for d in [root, other, empty] {
+      std::fs::remove_dir_all(d).unwrap();
+    }
+  }
+
+  #[test]
+  fn shellexpand_home_only_expands_a_leading_tilde() {
+    let home = std::env::var("HOME").unwrap();
+    assert_eq!(shellexpand_home("~/x/python"), format!("{home}/x/python"));
+    assert_eq!(shellexpand_home("/a/~/b"), "/a/~/b");
+    assert_eq!(shellexpand_home("~user/x"), "~user/x");
+  }
+
+  #[test]
+  fn install_target_refuses_non_virtualenvs() {
+    let root = temp("install-target");
+    let log = |_: &str| {};
+    let plain = root.join("bin");
+    std::fs::create_dir_all(&plain).unwrap();
+    let py = plain.join("python3");
+    std::fs::write(&py, "").unwrap();
+    let err = install_target(&log, py.to_str().unwrap(), &root).unwrap_err();
+    assert!(err.contains("not a virtualenv"), "{err}");
+
+    let venv_py = fake_venv(&root, "myenv");
+    assert_eq!(install_target(&log, venv_py.to_str().unwrap(), &root).unwrap(), venv_py);
+    // The shared .venv, when it exists, is used without creating anything.
+    let shared = fake_venv(&root, ".venv");
+    assert_eq!(install_target(&log, "", &root).unwrap(), shared);
+    std::fs::remove_dir_all(&root).unwrap();
+  }
+
+  #[test]
+  fn pip_needs_arguments() {
+    let log = |_: &str| {};
+    assert_eq!(pip(&log, "", Path::new("/"), &[], false).unwrap_err(), "Nothing to install.");
+  }
+
+  #[test]
+  fn fail_all_answers_every_pending_run() {
+    let pending: Pending = Arc::default();
+    let (tx1, rx1) = channel();
+    let (tx2, rx2) = channel();
+    pending.lock().unwrap().insert("a".into(), tx1);
+    pending.lock().unwrap().insert("b".into(), tx2);
+    fail_all(&pending, "The kernel was stopped.");
+    for (rx, id) in [(rx1, "a"), (rx2, "b")] {
+      let msg = rx.recv().unwrap();
+      assert_eq!(msg["id"], id);
+      assert_eq!(msg["ok"], false);
+      assert_eq!(msg["outputs"][0]["text"], "The kernel was stopped.\n");
+    }
+    assert!(pending.lock().unwrap().is_empty());
+  }
+
+  #[test]
+  fn kernel_script_is_embedded() {
+    assert!(SCRIPT.contains("def main()"));
+  }
+
   /// Creates a folder's shared .venv, installs into it, lists, uninstalls.
   /// Needs Python 3 and network access: `cargo test -- --ignored`.
   #[test]

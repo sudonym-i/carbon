@@ -12,7 +12,20 @@
     "check:typst": "node scripts/check-typst.mjs",
     "tauri": "tauri",
     "app": "tauri dev",
-    "app:build": "tauri build"
+    "app:build": "tauri build",
+    "test": "vitest run --project unit --project integration",
+    "test:watch": "vitest --project unit --project integration",
+    "test:unit": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "test:typst": "vitest run --project typst",
+    "test:coverage": "vitest run --project unit --project integration --coverage",
+    "test:e2e": "playwright test --project chromium --project webkit",
+    "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "test:py": "python3 -m unittest discover -s src-tauri/kernel/tests",
+    "test:all": "pnpm typecheck:tests && pnpm test && pnpm test:typst && pnpm test:e2e && pnpm test:rust && pnpm test:py",
+    "typecheck:tests": "tsc --noEmit -p tsconfig.test.json",
+    "perf": "vitest run --project perf && pnpm build && node scripts/bundle-size.mjs && playwright test --project perf && node scripts/perf-report.mjs",
+    "perf:report": "node scripts/perf-report.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
@@ -32,8 +45,15 @@
     "codemirror": "^6.0.2"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@tauri-apps/cli": "^2.12.6",
+    "@types/node": "^26.6.6",
+    "@vitest/coverage-v8": "^5.1.1",
+    "fake-indexeddb": "^6.2.8",
+    "fast-check": "^4.10.3",
+    "happy-dom": "^21.0.4",
     "typescript": "^7.0.2",
-    "vite": "^8.3.8"
+    "vite": "^8.3.8",
+    "vitest": "^5.1.1"
   }
 }

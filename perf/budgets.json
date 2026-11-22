@@ -1,0 +1,40 @@
+{
+  "$comment": "Upper limits per metric (stat: median or p95). Set ~3x the values measured on an M-series Mac (2026-11) to absorb CI noise; tighten as history accumulates. Check with `pnpm perf:report`.",
+  "core": {
+    "parse 20KB": { "p95": 1 },
+    "parse 200KB": { "p95": 10 },
+    "findCells 20KB": { "p95": 0.2 },
+    "searchReference phrase": { "p95": 1 },
+    "searchSymbols": { "p95": 0.3 },
+    "buildOutput 5000 lines": { "p95": 2 }
+  },
+  "editor": {
+    "keystroke 20KB": { "p95": 4 },
+    "cursor move 20KB": { "p95": 4 },
+    "keystroke 200KB": { "p95": 35 },
+    "outline 200KB": { "p95": 10 }
+  },
+  "typst": {
+    "cold start": { "median": 1500 },
+    "math inline": { "p95": 10 },
+    "math display": { "p95": 10 },
+    "block table": { "p95": 60 },
+    "pages showcase": { "p95": 250 },
+    "pdf showcase": { "p95": 200 }
+  },
+  "browser": {
+    "boot to editor": { "median": 1500 },
+    "boot to typst ready": { "median": 4000 },
+    "keystroke to paint 200KB": { "median": 50, "p95": 100 },
+    "long task time while typing": { "median": 300 },
+    "math render after typing": { "p95": 150 },
+    "note switch": { "p95": 400 },
+    "page preview showcase": { "p95": 1500 },
+    "js heap used": { "median": 60 }
+  },
+  "bundle": {
+    "js gzip": { "median": 300 },
+    "css gzip": { "median": 20 },
+    "wasm gzip": { "median": 12000 }
+  }
+}
