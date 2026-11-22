@@ -8,7 +8,7 @@ import { save } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
 import { readRenderStyle, refreshRender } from '../editor/livePreview';
 import { icons } from '../icons';
-import { exportPdf, renderPages, type RenderResult } from '../typst/render';
+import { assetsKey, currentNoteDir, defaultsKey, exportPdf, renderPages, type RenderResult } from '../typst/render';
 import { Template, templateById, templatePreamble, templates } from '../typst/templates';
 import { baseName, FolderVault, parentDir } from '../vault';
 import { $, h, icon } from './dom';
@@ -146,13 +146,64 @@ export function openTemplatePicker() {
 
 let renderSeq = 0;
 
-async function renderReading() {
+/**
+ * Everything a compiled document depends on besides the template: the note,
+ * its folder (relative images), the loaded vault files and its text. Vault
+ * settings changes go through `refreshStyle`, which drops the caches.
+ */
+const docKey = (src: string) => [current.get(), currentNoteDir(), defaultsKey(), assetsKey(), src].join('\u0000');
+
+/**
+ * The last compiled preview. Only the SVG text is kept (one string, not the
+ * hundreds of thousands of nodes it parses into), so reopening an unchanged
+ * preview skips the compile.
+ */
+let cached: { key: string; res: RenderResult } | null = null;
+/** Key of what `body` shows right now ('' when empty). */
+let shownKey = '';
+/** Attaches page SVGs as their sheets near the viewport. */
+let pageObserver: IntersectionObserver | null = null;
+/** Settles when the preview in flight (if any) is on screen; thumbnails wait for it. */
+let previewDone: Promise<void> = Promise.resolve();
+
+/** Empty the preview and let go of its DOM (hidden, or showing another note). */
+function clearReading() {
+  renderSeq++; // a compile in flight no longer gets shown
+  pageObserver?.disconnect();
+  pageObserver = null;
+  shownKey = '';
+  body.classList.remove('busy');
+  body.replaceChildren();
+  pageCount.textContent = '';
+}
+
+function renderReading(): Promise<void> {
+  const done = renderReadingNow();
+  previewDone = done.catch(() => undefined);
+  return done;
+}
+
+async function renderReadingNow() {
   const seq = ++renderSeq;
   const src = view().state.doc.toString();
-  body.classList.add('busy');
-  const res = await renderPages(src, preambleFor(noteTemplate.get()));
-  if (seq !== renderSeq) return; // a newer render superseded this one
+  const preamble = preambleFor(noteTemplate.get());
+  const key = `${preamble}\u0000${docKey(src)}`;
+  let res: RenderResult | null = key === shownKey ? null : cached?.key === key ? cached.res : null;
+  if (key !== shownKey && !res) {
+    body.classList.add('busy');
+    res = await renderPages(src, preamble);
+    if (seq !== renderSeq) return; // a newer render superseded this one
+    cached = { key, res };
+  }
   body.classList.remove('busy');
+  if (!res) return; // already on screen
+  showResult(res);
+  shownKey = key;
+}
+
+function showResult(res: RenderResult) {
+  pageObserver?.disconnect();
+  pageObserver = null;
   if ('error' in res) {
     pageCount.textContent = '';
     body.replaceChildren(h('div', { class: 'reading-page' }, errorCallout(res.error)));
@@ -160,47 +211,114 @@ async function renderReading() {
   }
   const { defs, pages } = splitPages(res.svg);
   pageCount.textContent = `${pages.length} ${pages.length === 1 ? 'page' : 'pages'}`;
-  const sheets = pages.map(({ el, width }, i) =>
+  // Sheets start empty, sized like their page; each page's SVG goes in when
+  // it comes near the viewport, so a long document opens as fast as a short one.
+  const pending = new Map<Element, SVGSVGElement>();
+  const observer = (pageObserver = new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        const el = pending.get(e.target);
+        observer.unobserve(e.target);
+        pending.delete(e.target);
+        if (el) e.target.prepend(el);
+      }
+    },
+    { root: body, rootMargin: '150% 0px' },
+  ));
+  const sheets = pages.map(({ el, width, height }, i) => {
     // 1pt = 4/3 CSS px: pages show at their real size, scaled down to fit,
     // then by the ⌘+/⌘- zoom shared with the editor.
-    h('div', { class: 'paper', style: `width: calc(min(100%, ${Math.round((width * 4) / 3)}px) * var(--doc-zoom, 1))`, 'aria-label': `Page ${i + 1}` }, el, h('span', { class: 'paper-num' }, String(i + 1))),
-  );
+    const sheet = h(
+      'div',
+      { class: 'paper', style: `width: calc(min(100%, ${Math.round((width * 4) / 3)}px) * var(--doc-zoom, 1)); aspect-ratio: ${width} / ${height}`, 'aria-label': `Page ${i + 1}` },
+      h('span', { class: 'paper-num' }, String(i + 1)),
+    );
+    pending.set(sheet, el);
+    return sheet;
+  });
   body.replaceChildren(defs as unknown as Node, h('div', { class: 'paper-stack' }, ...sheets));
+  sheets.forEach((s) => observer.observe(s));
 }
 
 // ---------------------------------------------------------------- picker
 
-/** First-page thumbnails per template, for the current note text. */
-const thumbs = new Map<string, Promise<RenderResult>>();
+/**
+ * First-page thumbnails per template, for the current note text: page 1's
+ * SVG markup, or null when the note does not compile with that template.
+ */
+const thumbs = new Map<string, Promise<string | null>>();
 let thumbsFor = '';
+/** Thumbnails compile one at a time, so editor equations can go in between. */
+let thumbQueue: Promise<unknown> = Promise.resolve();
 
-function thumbnail(t: Template): Promise<RenderResult> {
+const firstPageMarkup = (res: RenderResult) => ('svg' in res ? (firstPage(res.svg)?.outerHTML ?? null) : null);
+
+function thumbnail(t: Template): Promise<string | null> {
   const src = view().state.doc.toString();
-  const key = `${current.get()}\n${src}`;
-  if (key !== thumbsFor) {
+  const base = docKey(src);
+  if (base !== thumbsFor) {
     thumbs.clear();
-    thumbsFor = key;
+    thumbsFor = base;
   }
   let p = thumbs.get(t.id);
-  if (!p) thumbs.set(t.id, (p = renderPages(src, preambleFor(t))));
+  if (p) return p;
+  const preamble = preambleFor(t);
+  // The open preview already compiled this exact document.
+  if (cached?.key === `${preamble}\u0000${base}`) p = Promise.resolve(firstPageMarkup(cached.res));
+  else {
+    // Behind the page preview, so the preview the user is waiting for comes first.
+    p = thumbQueue.then(() => previewDone).then(() => renderPages(src, preamble)).then(firstPageMarkup, () => null);
+    thumbQueue = p;
+  }
+  thumbs.set(t.id, p);
   return p;
 }
 
+/** Cards whose thumbnail is rendered once they scroll into view (one observer per grid). */
+const thumbObservers = new WeakMap<HTMLElement, IntersectionObserver>();
+
+function lazyThumbs(grid: HTMLElement) {
+  const load = new Map<Element, () => void>();
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        observer.unobserve(e.target);
+        load.get(e.target)?.();
+        load.delete(e.target);
+      }
+    },
+    { rootMargin: '100px' },
+  );
+  thumbObservers.set(grid, observer);
+  grid.querySelectorAll<HTMLElement>('.tpl-card').forEach((card) => {
+    const thumb = card.querySelector<HTMLElement>('.tpl-thumb')!;
+    const t = templateById(card.dataset.id!);
+    load.set(card, () =>
+      thumbnail(t).then((markup) => {
+        thumb.classList.remove('loading');
+        const svg = markup ? parseSvg(markup) : null;
+        if (svg) thumb.append(svg as unknown as Node);
+        else thumb.append(h('span', { class: 'tpl-thumb-error' }, 'Does not compile'));
+      }),
+    );
+    observer.observe(card);
+  });
+}
+
+const stopThumbs = (grid: Element | null | undefined) => grid && thumbObservers.get(grid as HTMLElement)?.disconnect();
+
 function closePicker() {
+  stopThumbs(picker?.querySelector('.tpl-grid'));
   picker?.remove();
   picker = null;
   templateBtn.setAttribute('aria-expanded', 'false');
 }
 
-/** A template option with a live first-page thumbnail of the open note. */
+/** A template option; its first-page thumbnail of the open note is filled in by `lazyThumbs`. */
 function templateCard(t: Template, selected: boolean, props: Record<string, unknown>): HTMLButtonElement {
   const thumb = h('div', { class: 'tpl-thumb loading' });
-  thumbnail(t).then((res) => {
-    thumb.classList.remove('loading');
-    const svg = 'svg' in res ? firstPage(res.svg) : null;
-    if (svg) thumb.append(svg as unknown as Node);
-    else thumb.append(h('span', { class: 'tpl-thumb-error' }, 'Does not compile'));
-  });
   return h(
     'button',
     { class: 'tpl-card', type: 'button', role: 'option', 'aria-selected': String(selected), 'data-id': t.id, ...props },
@@ -228,6 +346,7 @@ function togglePicker() {
     h('div', { class: 'tpl-grid', role: 'listbox' }, ...cards),
   );
   $('#reading').append(picker);
+  lazyThumbs(picker.querySelector<HTMLElement>('.tpl-grid')!);
   templateBtn.setAttribute('aria-expanded', 'true');
   (picker.querySelector('[aria-selected="true"]') as HTMLElement | null)?.focus();
 }
@@ -237,7 +356,10 @@ function togglePicker() {
 /** Re-render all Typst output (after a theme or size change). */
 export function refreshStyle() {
   view().dispatch({ effects: refreshRender.of(readRenderStyle(view())) });
+  // Vault settings may have changed the exported document: compile afresh.
   thumbs.clear();
+  cached = null;
+  shownKey = '';
   if (reading.get()) renderReading();
 }
 
@@ -304,6 +426,7 @@ export function openExportDialog() {
   });
   dlg.addEventListener('close', () => {
     const action = dlg.returnValue;
+    stopThumbs(grid);
     dlg.remove();
     if (action === 'export' || action === 'preview') setTemplate(chosen);
     if (action === 'export') doExport();
@@ -312,6 +435,7 @@ export function openExportDialog() {
   });
   document.body.append(dlg);
   dlg.showModal();
+  lazyThumbs(grid);
   grid.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
 }
 
@@ -348,6 +472,8 @@ export function initReading() {
     host.classList.toggle('hidden', !on);
     if (on) renderReading();
     else {
+      // Hidden pages would stay in the document while the user edits.
+      clearReading();
       closePicker();
       view().focus();
     }
@@ -370,6 +496,7 @@ export function initReading() {
   // Cached editor states may hold widgets rendered with an older style.
   current.subscribe((path) => {
     closePicker();
+    clearReading();
     loadTemplate(path);
     if (path) refreshStyle();
     else reading.set(false);
