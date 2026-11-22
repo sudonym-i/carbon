@@ -215,11 +215,11 @@ test('page preview: long note and DOM left behind', async ({ carbon, page }) => 
     await expect(page.locator('.cm-content')).toBeVisible();
   }
   results['page preview long note'] = summarize(samples, 'ms');
-  // The compiler and SVG insertion run on the main thread: the UI is frozen for this long.
+  // Longest main-thread block while previewing (the compiler runs in a worker; SVG insertion does not).
   const long: number[] = await page.evaluate(() => (window as any).__long);
   if (test.info().project.name === 'perf') results['longest task during preview'] = summarize([Math.max(0, ...long)], 'ms');
   results['preview pages'] = summarize([await page.locator('.paper').count()], 'pages');
-  // Back in the editor, the hidden preview's SVG is still in the document.
+  // Back in the editor: what the closed preview leaves in the document (should be ~0).
   results['dom elements kept after closing preview'] = summarize([(await nodes()) - before], 'count');
 });
 
@@ -235,12 +235,19 @@ test('template picker: all thumbnails rendered', async ({ carbon, page }) => {
 });
 
 test('boot: what the first launch downloads', async ({ carbon, page }) => {
+  // Network responses, not the page's resource timings: the Typst worker's
+  // downloads (wasm, fonts) do not show up in the page's timeline.
+  const got: { url: string; size: number }[] = [];
+  page.on('response', (r) => {
+    if (/\.(wasm|otf|ttf)(\?|$)/.test(r.url())) r.body().then((b) => got.push({ url: r.url(), size: b.length }), () => undefined);
+  });
   await carbon.boot({ files: { '/n/a.typ': 'hello $x$' }, folder: '/n' });
+  await page.waitForTimeout(100); // response bodies of requests finished by now
   const res = await page.evaluate(() =>
     (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).map((r) => ({ name: r.name, size: r.decodedBodySize || r.encodedBodySize, end: r.responseEnd })),
   );
-  const fonts = res.filter((r) => /\.(otf|ttf)$/.test(r.name)); // not Vite's `?import&url` shims
-  const wasm = res.filter((r) => /\.wasm$/.test(r.name));
+  const fonts = got.filter((r) => /\.(otf|ttf)(\?|$)/.test(r.url) && !/[?&]import/.test(r.url)); // not Vite's `?import&url` shims
+  const wasm = got.filter((r) => /\.wasm(\?|$)/.test(r.url) && !/[?&]import/.test(r.url));
   results['typst fonts loaded at boot'] = summarize([fonts.reduce((a, r) => a + r.size, 0) / 1024], 'KB');
   results['typst font files at boot'] = summarize([fonts.length], 'count');
   results['wasm loaded at boot'] = summarize([wasm.reduce((a, r) => a + r.size, 0) / 1024], 'KB');

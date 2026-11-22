@@ -5,7 +5,7 @@ import { defineConfig, devices } from '@playwright/test';
  * backend is replaced by tests/support/fakeTauri, injected by e2e/fixtures.ts.
  * Chromium for speed and perf metrics; WebKit because macOS runs Carbon in WKWebView.
  */
-const PORT = 5174;
+const PORT = Number(process.env.CARBON_E2E_PORT) || 5174;
 export default defineConfig({
   testDir: 'e2e',
   globalSetup: './e2e/global-setup.ts',
