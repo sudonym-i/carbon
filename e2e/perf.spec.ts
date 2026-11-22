@@ -7,15 +7,18 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { note } from '../tests/support/corpus';
+import { mathNote, note } from '../tests/support/corpus';
 import { record, summarize, type Metric } from '../tests/support/perf';
 
 const HERE: string = (import.meta as any).dirname ?? __dirname;
 const showcase = readFileSync(resolve(HERE, '../examples/showcase.typ'), 'utf8');
 const results: Record<string, Metric> = {};
 test.describe.configure({ mode: 'serial' });
-test.afterAll(() => record('browser', results));
+test.afterAll(({ browserName }) => record(browserName === 'webkit' ? 'webkit' : 'browser', results));
+/** Tests that need Chrome DevTools Protocol metrics only run in Chromium. */
+const chromiumOnly = () => test.skip(test.info().project.name !== 'perf', 'needs CDP');
 
 /** Installed before the app: input → paint latencies and long tasks. */
 const probe = () => {
@@ -36,6 +39,29 @@ const probe = () => {
     /* not supported */
   }
 };
+
+/** Cumulative main-thread time (CDP Performance domain), in ms. Diff two reads for a span. */
+async function cpuMeter(page: Page) {
+  if (test.info().project.name !== 'perf') return null;
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Performance.enable');
+  return async () => {
+    const { metrics } = await cdp.send('Performance.getMetrics');
+    const m = Object.fromEntries(metrics.map((x: { name: string; value: number }) => [x.name, x.value]));
+    return { script: m.ScriptDuration * 1000, layout: m.LayoutDuration * 1000, style: m.RecalcStyleDuration * 1000, task: m.TaskDuration * 1000, nodes: m.Nodes };
+  };
+}
+
+/** In the page: run `act`, then wait (polling each frame) until no Typst widget is still loading. Returns ms. */
+const untilRendered = (page: Page, act: string) =>
+  page.evaluate(async (act) => {
+    const t0 = performance.now();
+    new Function(act)();
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    await frame();
+    while (document.querySelector('.cm-content .cb-loading') || !document.querySelector('.cm-content .cb-math svg')) await frame();
+    return performance.now() - t0;
+  }, act);
 
 test('boot: editor visible and Typst ready', async ({ carbon, page }) => {
   await page.addInitScript(probe);
@@ -80,6 +106,7 @@ test('math: typed equation to rendered SVG', async ({ carbon, page }) => {
 });
 
 test('switching notes and page preview', async ({ carbon, page }) => {
+  chromiumOnly();
   await carbon.boot({ files: { '/n/a.typ': note(50_000), '/n/b.typ': showcase }, folder: '/n' });
   const sw: number[] = [];
   for (let i = 0; i < 8; i++) {
@@ -112,4 +139,110 @@ test('switching notes and page preview', async ({ carbon, page }) => {
   const m = Object.fromEntries(metrics.map((x: { name: string; value: number }) => [x.name, x.value]));
   results['js heap used'] = summarize([m.JSHeapUsedSize / 1024 / 1024], 'MB');
   results['dom nodes'] = summarize([m.Nodes], 'count');
+});
+
+test('typing: main-thread cost per keystroke in a 200 KB note', async ({ carbon, page }) => {
+  chromiumOnly();
+  await carbon.boot({ files: { '/n/big.typ': note(200_000) }, folder: '/n' });
+  await page.locator('.cm-line').nth(3).click();
+  const cpu = (await cpuMeter(page))!;
+  const text = 'the quick brown fox jumps over the lazy dog '.repeat(2);
+  await page.waitForTimeout(300);
+  const a = await cpu();
+  await page.keyboard.type(text, { delay: 30 });
+  await page.waitForTimeout(500); // let the autosave fire too
+  const b = await cpu();
+  const n = text.length;
+  results['keystroke script time 200KB'] = summarize([(b.script - a.script) / n], 'ms');
+  results['keystroke layout+style time 200KB'] = summarize([(b.layout - a.layout + b.style - a.style) / n], 'ms');
+  results['keystroke task time 200KB'] = summarize([(b.task - a.task) / n], 'ms');
+});
+
+test('math-heavy note: open, theme toggle, scroll', async ({ carbon, page }) => {
+  await carbon.boot({ files: { '/n/a.typ': 'start\n', '/n/math.typ': mathNote(60) }, folder: '/n' });
+  // Open: every visible equation and table is an uncached compile.
+  results['open math-heavy note to rendered'] = summarize(
+    [await untilRendered(page, `[...document.querySelectorAll('#panel-files .tree-item')].find((b) => b.textContent.trim() === 'math').click()`)],
+    'ms',
+  );
+  results['widgets in viewport'] = summarize([await page.locator('.cm-content .cb-math, .cm-content .cb-block').count()], 'count');
+  results['dom nodes math-heavy note'] = summarize([await page.evaluate(() => document.querySelectorAll('*').length)], 'count');
+
+  // Theme toggle (also zoom, window resize, lookup dock): every widget re-renders in the new color.
+  const toggles: number[] = [];
+  for (let i = 0; i < 3; i++) toggles.push(await untilRendered(page, `document.querySelector('[data-action="theme"]').click()`));
+  results['theme toggle to re-rendered'] = summarize(toggles, 'ms');
+
+  // Scroll to the end and back: widgets are rebuilt as they enter the viewport.
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__frames = [];
+    let last = performance.now();
+    const tick = (t: number) => {
+      w.__frames.push(t - last);
+      last = t;
+      if (w.__frames.length < 100000) w.__raf = requestAnimationFrame(tick);
+    };
+    w.__raf = requestAnimationFrame(tick);
+  });
+  const cpu = await cpuMeter(page);
+  const a = await cpu?.();
+  await page.locator('.cm-scroller').hover();
+  for (let i = 0; i < 40; i++) (await page.mouse.wheel(0, 600), await page.waitForTimeout(16));
+  for (let i = 0; i < 40; i++) (await page.mouse.wheel(0, -600), await page.waitForTimeout(16));
+  await page.waitForTimeout(300);
+  const b = await cpu?.();
+  const frames: number[] = await page.evaluate(() => (cancelAnimationFrame((window as any).__raf), (window as any).__frames.slice(1)));
+  results['scroll frame time math-heavy'] = summarize(frames, 'ms');
+  results['scroll frames over 50ms'] = summarize([frames.filter((f) => f > 50).length], 'count');
+  if (a && b) results['scroll script time math-heavy'] = summarize([b.script - a.script], 'ms');
+});
+
+test('page preview: long note and DOM left behind', async ({ carbon, page }) => {
+  await page.addInitScript(probe);
+  await carbon.boot({ files: { '/n/long.typ': note(60_000) }, folder: '/n' });
+  await page.evaluate(() => ((window as any).__long = []));
+  const nodes = () => page.evaluate(() => document.getElementsByTagName('*').length);
+  const before = await nodes();
+  const samples: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    const t0 = Date.now();
+    await carbon.press('Mod+e');
+    await expect(page.locator('.paper').nth(10)).toBeVisible();
+    samples.push(Date.now() - t0);
+    if (i === 0) results['dom elements preview long note'] = summarize([await nodes()], 'count');
+    await carbon.press('Mod+e');
+    await expect(page.locator('.cm-content')).toBeVisible();
+  }
+  results['page preview long note'] = summarize(samples, 'ms');
+  // The compiler and SVG insertion run on the main thread: the UI is frozen for this long.
+  const long: number[] = await page.evaluate(() => (window as any).__long);
+  if (test.info().project.name === 'perf') results['longest task during preview'] = summarize([Math.max(0, ...long)], 'ms');
+  results['preview pages'] = summarize([await page.locator('.paper').count()], 'pages');
+  // Back in the editor, the hidden preview's SVG is still in the document.
+  results['dom elements kept after closing preview'] = summarize([(await nodes()) - before], 'count');
+});
+
+test('template picker: all thumbnails rendered', async ({ carbon, page }) => {
+  await carbon.boot({ files: { '/n/b.typ': showcase }, folder: '/n' });
+  await carbon.press('Mod+e');
+  await expect(page.locator('.paper').first()).toBeVisible();
+  const t0 = Date.now();
+  await page.locator('.reading-template').click();
+  await expect(page.locator('.tpl-thumb').first()).toBeVisible();
+  await expect(page.locator('.tpl-thumb.loading')).toHaveCount(0, { timeout: 30_000 });
+  results['template thumbnails'] = summarize([Date.now() - t0], 'ms');
+});
+
+test('boot: what the first launch downloads', async ({ carbon, page }) => {
+  await carbon.boot({ files: { '/n/a.typ': 'hello $x$' }, folder: '/n' });
+  const res = await page.evaluate(() =>
+    (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).map((r) => ({ name: r.name, size: r.decodedBodySize || r.encodedBodySize, end: r.responseEnd })),
+  );
+  const fonts = res.filter((r) => /\.(otf|ttf)$/.test(r.name)); // not Vite's `?import&url` shims
+  const wasm = res.filter((r) => /\.wasm$/.test(r.name));
+  results['typst fonts loaded at boot'] = summarize([fonts.reduce((a, r) => a + r.size, 0) / 1024], 'KB');
+  results['typst font files at boot'] = summarize([fonts.length], 'count');
+  results['wasm loaded at boot'] = summarize([wasm.reduce((a, r) => a + r.size, 0) / 1024], 'KB');
+  results['js modules at boot'] = summarize([res.filter((r) => /\.(ts|js)(\?|$)/.test(r.name)).length], 'count');
 });

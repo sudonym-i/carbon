@@ -26,3 +26,17 @@ export function note(chars: number): string {
   for (let i = 0; out.length < chars; i++) out += block(i);
   return out;
 }
+
+/**
+ * A note dense with rendered content: `n` sections, each with a unique inline
+ * and display equation and a small table, so nothing hits the render cache
+ * across seeds. Models a math-heavy lecture note.
+ */
+export function mathNote(n: number, seed = 0): string {
+  let out = '#set math.equation(numbering: "(1)")\n\n';
+  for (let i = 0; i < n; i++) {
+    const k = seed * 1000 + i;
+    out += `== Part ${i}\n\nWe know $a_${k} = b^${i % 9} + c$ holds.\n\n$ integral_0^${k} f(x) dif x = sum_(j=1)^${i + 2} j^2 $\n\n#table(columns: 3)[${k}][b][c]\n\n`;
+  }
+  return out;
+}

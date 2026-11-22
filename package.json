@@ -24,7 +24,7 @@
     "test:py": "python3 -m unittest discover -s src-tauri/kernel/tests",
     "test:all": "pnpm typecheck:tests && pnpm test && pnpm test:typst && pnpm test:e2e && pnpm test:rust && pnpm test:py",
     "typecheck:tests": "tsc --noEmit -p tsconfig.test.json",
-    "perf": "vitest run --project perf && pnpm build && node scripts/bundle-size.mjs && playwright test --project perf && node scripts/perf-report.mjs",
+    "perf": "vitest run --project perf && pnpm build && node scripts/bundle-size.mjs && playwright test --project perf --project perf-webkit --workers 1 && node scripts/perf-report.mjs",
     "perf:report": "node scripts/perf-report.mjs"
   },
   "dependencies": {

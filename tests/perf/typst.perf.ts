@@ -6,6 +6,7 @@ import { afterAll, describe, it } from 'vitest';
 import * as render from '../../src/typst/render';
 import { templatePreamble, templateById } from '../../src/typst/templates';
 import { useLocalWasm } from '../support/typst-wasm';
+import { note } from '../support/corpus';
 import { record, summarize, time, type Metric } from '../support/perf';
 
 const HERE: string = (import.meta as any).dirname ?? __dirname;
@@ -52,6 +53,45 @@ describe('typst', () => {
       'ms',
     );
     results['pages showcase count'] = summarize([pages], 'pages');
+  });
+  it('math with a long note preamble (warm)', async () => {
+    // Every snippet is compiled with the note's rules in front of it.
+    const preamble = Array.from({ length: 40 }, (_, i) => `#let v${i} = ${i}\n#set text(lang: "en")`).join('\n') + '\n#show heading: set text(weight: "bold")';
+    results['math with 40-rule preamble'] = summarize(await time(() => render.renderMath(fresh('$x^2 + y^2 = z^2$'), style, preamble), 20), 'ms');
+  });
+  it('opening a math-heavy note: 30 equations + 10 tables, serial', async () => {
+    // What the render queue does when a note's viewport fills with uncached widgets
+    // (note open, theme toggle, zoom, window resize all invalidate every widget).
+    const jobs: Promise<unknown>[] = [];
+    const t0 = performance.now();
+    for (let i = 0; i < 30; i++) jobs.push(render.renderMath(fresh(`$ integral_0^${i} f(x) dif x = sum_(j=1)^${i} j^2 $`), style, '#set math.equation(numbering: "(1)")'));
+    for (let i = 0; i < 10; i++) jobs.push(render.renderBlock(fresh(`#table(columns: 3)[${i}][b][c]`), style, ''));
+    await Promise.all(jobs);
+    results['40 widgets cold, serial'] = summarize([performance.now() - t0], 'ms');
+  });
+  it('SVG size of rendered snippets', async () => {
+    const m = await render.renderMath(fresh('$x^2 + y^2 = z^2$'), style, '');
+    const b = await render.renderBlock(fresh('#table(columns: 4, ..range(40).map(i => [#i]))'), style, '');
+    results['svg size inline math'] = summarize(['svg' in m ? m.svg.length / 1024 : 0], 'KB');
+    results['svg size table block'] = summarize(['svg' in b ? b.svg.length / 1024 : 0], 'KB');
+  });
+  it('page preview of a 20-page document', async () => {
+    const tpl = templatePreamble(templateById('article'), 'long');
+    const long = note(60_000); // unique labels, unlike repeating showcase.typ
+    let pages = 0;
+    let size = 0;
+    let error = '';
+    results['pages long doc'] = summarize(
+      await time(async () => {
+        const r = await render.renderPages(fresh(long), tpl);
+        if ('error' in r) error = r.error;
+        if ('svg' in r) (pages = (r.svg.match(/class="typst-page"/g) ?? []).length), (size = r.svg.length / 1024);
+      }, 3),
+      'ms',
+    );
+    if (!pages) throw new Error(error);
+    results['pages long doc count'] = summarize([pages], 'pages');
+    results['pages long doc svg size'] = summarize([size], 'KB');
   });
   it('PDF export of showcase.typ', async () => {
     let size = 0;

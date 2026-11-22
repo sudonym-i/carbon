@@ -38,6 +38,12 @@
     },
     "outline 200KB": {
       "p95": 10
+    },
+    "keystroke + app subscribers 200KB": {
+      "p95": 15
+    },
+    "preamble keystroke 200KB": {
+      "p95": 20
     }
   },
   "typst": {
@@ -58,6 +64,12 @@
     },
     "pdf showcase": {
       "p95": 200
+    },
+    "40 widgets cold, serial": {
+      "median": 100
+    },
+    "pages long doc": {
+      "p95": 1000
     }
   },
   "browser": {
@@ -85,6 +97,39 @@
     },
     "js heap used": {
       "median": 60
+    },
+    "keystroke script time 200KB": {
+      "median": 25
+    },
+    "open math-heavy note to rendered": {
+      "median": 300
+    },
+    "theme toggle to re-rendered": {
+      "p95": 150
+    },
+    "page preview long note": {
+      "p95": 3000
+    },
+    "template thumbnails": {
+      "median": 1500
+    }
+  },
+  "webkit": {
+    "boot to editor": {
+      "median": 1500
+    },
+    "boot to typst ready": {
+      "median": 4000
+    },
+    "keystroke to paint 200KB": {
+      "median": 50,
+      "p95": 100
+    },
+    "open math-heavy note to rendered": {
+      "median": 300
+    },
+    "template thumbnails": {
+      "median": 1500
     }
   },
   "bundle": {
