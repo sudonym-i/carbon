@@ -30,7 +30,7 @@ function previewStyle(): RenderStyle {
 }
 
 /** Insert code at the cursor; block-level code goes on its own lines. */
-export function insertSnippet(code: string) {
+function insertSnippet(code: string) {
   const v = view();
   const { from, to } = v.state.selection.main;
   const line = v.state.doc.lineAt(from);
@@ -106,9 +106,9 @@ function inline(text: string): (string | HTMLElement)[] {
 }
 
 function preview(code: string): HTMLElement {
-  const el = h('div', { class: 'lk-preview tm-loading', 'aria-label': 'Rendered example' });
+  const el = h('div', { class: 'lk-preview cb-loading', 'aria-label': 'Rendered example' });
   renderBlock(code, previewStyle(), '').then((res) => {
-    el.classList.remove('tm-loading');
+    el.classList.remove('cb-loading');
     if ('svg' in res) el.innerHTML = res.svg;
     else el.replaceChildren(h('div', { class: 'lk-error' }, res.error));
   });
@@ -493,7 +493,7 @@ export function openLookup() {
   showTab(tab);
 }
 
-export function closeLookup() {
+function closeLookup() {
   lookupOpen.set(false);
   view().focus();
 }

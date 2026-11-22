@@ -1,4 +1,4 @@
-// Minimal line icons (Lucide-style, 24×24 grid, drawn at 16px, 1.5 stroke).
+/** Minimal line icons (Lucide-style, 24×24 grid, drawn at 16px, 1.6 stroke). */
 const svg = (body: string) =>
   `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 

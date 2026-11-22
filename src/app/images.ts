@@ -13,7 +13,7 @@ import { $ } from './dom';
 import { current, dirOf, reading, requireVault, vault, view } from './state';
 import { toast } from './ui';
 
-export const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp'];
+const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp'];
 const ASSETS_DIR = 'assets';
 
 const isImage = (name: string) => IMAGE_EXTENSIONS.includes(name.split('.').pop()?.toLowerCase() ?? '');

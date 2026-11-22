@@ -19,14 +19,14 @@ import { toast } from './ui';
 // ---------------------------------------------------------------- templates
 
 /** Template of the open note: its own choice, else the folder's last pick. */
-export const noteTemplate = signal<Template>(templates[0]);
+const noteTemplate = signal<Template>(templates[0]);
 
 function loadTemplate(path: string | null) {
   const id = (path && store.get(vaultKey(`template:${path}`))) || store.get(vaultKey('template')) || 'plain';
   noteTemplate.set(templateById(id));
 }
 
-export function setTemplate(t: Template) {
+function setTemplate(t: Template) {
   const path = current.get();
   if (path) store.set(vaultKey(`template:${path}`), t.id);
   store.set(vaultKey('template'), t.id);
@@ -315,7 +315,7 @@ export function openExportDialog() {
   grid.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
 }
 
-export async function doExport() {
+async function doExport() {
   const path = current.get();
   const v = vault.get();
   if (!path || !v) return;

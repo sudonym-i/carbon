@@ -43,7 +43,7 @@ async function use(v: Vault) {
 }
 
 /** Open a path the OS or a dialog gave us: a folder, or a file (inside the open folder if it is one). */
-export async function openPath(path: string, kind?: 'folder' | 'file') {
+async function openPath(path: string, kind?: 'folder' | 'file') {
   if (!kind) {
     try {
       kind = (await stat(path)).isDirectory ? 'folder' : 'file';

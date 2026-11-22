@@ -135,18 +135,3 @@ export function searchSymbols(query: string, limit = Infinity): Sym[] {
     .slice(0, limit)
     .map((x) => x.s);
 }
-
-/** Compact text form of an entry, e.g. for a language model's context. */
-export function entryForPrompt(e: RefEntry): string {
-  return [
-    `## ${e.name}${e.sig ? ` — ${e.sig}` : ''}`,
-    e.desc,
-    ...(e.params ?? []).map((p) => `- ${p}`),
-    ...(e.methods ?? []).map((m) => `- .${m}`),
-    ...(e.notes ?? []).map((n) => `Note: ${n}`),
-    'Example:',
-    '```typst',
-    e.example,
-    '```',
-  ].join('\n');
-}

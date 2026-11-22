@@ -392,7 +392,7 @@ html.vibrancy .app.sidebar-collapsed .tabbar {
 }
 .start-title {
   margin: 0;
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   font-size: 34px;
   font-weight: 500;
   color: var(--text);
@@ -678,7 +678,7 @@ html.vibrancy .app.sidebar-collapsed .tabbar {
 }
 .callout pre {
   margin: 0;
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: var(--text-xs);
   color: var(--text-muted);
   white-space: pre-wrap;
@@ -802,7 +802,7 @@ html.vibrancy .app.sidebar-collapsed .tabbar {
 }
 .dialog-title {
   margin: 0 0 var(--space-2);
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   font-size: 21px;
   font-weight: 500;
 }

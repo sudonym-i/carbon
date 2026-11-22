@@ -22,8 +22,6 @@ export type Node =
   | { type: 'escape'; from: number; to: number }
   | { type: 'linebreak'; from: number; to: number };
 
-export type NodeType = Node['type'];
-
 const RULE_KEYWORDS = new Set(['set', 'show', 'let', 'import', 'include']);
 const STATEMENT_KEYWORDS = new Set(['if', 'for', 'while', 'context', 'return', 'break', 'continue']);
 

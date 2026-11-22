@@ -275,12 +275,6 @@ fn install_target(log: Log, python: &str, root: &Path) -> Result<PathBuf, String
   in_venv(&venv).ok_or_else(|| "The virtualenv was created but has no Python in it.".into())
 }
 
-/// Create the folder's shared `.venv` (if missing). Returns its Python.
-#[tauri::command(async)]
-pub fn venv_create(app: tauri::AppHandle, root: String) -> Result<String, String> {
-  install_target(&pip_log(&app), "", Path::new(&root)).map(|p| p.to_string_lossy().into_owned())
-}
-
 /// `pip install` (or uninstall) into the folder's environment. `args` are pip
 /// arguments as typed, e.g. `["numpy", "pandas==2.2"]` or `["-r", "requirements.txt"]`.
 #[tauri::command(async)]

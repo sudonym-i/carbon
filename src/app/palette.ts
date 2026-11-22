@@ -60,7 +60,7 @@ function commands(): Item[] {
 }
 
 /** Subsequence match; returns the matched character indices, or null. */
-export function fuzzy(q: string, s: string): number[] | null {
+function fuzzy(q: string, s: string): number[] | null {
   q = q.toLowerCase();
   s = s.toLowerCase();
   const hits: number[] = [];

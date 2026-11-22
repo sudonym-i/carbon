@@ -2,6 +2,8 @@
   "name": "carbon",
   "private": true,
   "version": "0.1.0",
+  "description": "A live-preview desktop editor for Typst",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",

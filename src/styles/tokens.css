@@ -6,16 +6,16 @@
  * Regions are separated by background steps; shadows only on floating layers.
  */
 :root {
-  /* A bookish serif everywhere: UI, body copy and headings. */
+  /* A bookish serif for the document; the terminal's Nerd Font for all UI chrome. */
   --font-display: 'CMU Serif', 'Latin Modern Roman', 'Computer Modern', Georgia, 'Times New Roman', serif;
-  --font-ui: var(--font-display);
+  --font-ui: 'Hurmit Nerd Font', 'Hurmit Nerd Font Mono', 'Hurmit Nerd Font Propo', ui-monospace, Menlo, monospace;
   --font-text: var(--font-display);
   --font-mono: 'CMU Typewriter Text', 'Latin Modern Mono', ui-monospace, Menlo, monospace;
 
-  /* CMU Serif has a small x-height, so UI sizes run a little large. */
-  --text-xs: 13.5px;
-  --text-sm: 15px;
-  --text-md: 17px;
+  /* UI sizes, tuned for the monospace UI font's large x-height. */
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 15px;
 
   --space-1: 4px;
   --space-2: 8px;

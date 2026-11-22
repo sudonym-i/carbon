@@ -32,6 +32,11 @@ export const parentDir = (p: string) => {
   const i = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
   return i <= 0 ? p.slice(0, i + 1) || p : p.slice(0, i);
 };
+/** Join a `/`-separated relative path onto `root`, using the root's own separator. */
+const join = (root: string, path: string) => {
+  const s = sep(root);
+  return root + s + path.split('/').join(s);
+};
 
 export class FolderVault implements Vault {
   readonly kind = 'folder';
@@ -43,8 +48,7 @@ export class FolderVault implements Vault {
     return baseName(this.root);
   }
   abs(path: string) {
-    const s = sep(this.root);
-    return this.root + s + path.split('/').join(s);
+    return join(this.root, path);
   }
 
   async list() {
@@ -65,15 +69,19 @@ export class FolderVault implements Vault {
   read(path: string) {
     return readTextFile(this.abs(path));
   }
-  async write(path: string, content: string) {
+  /** Create the folders above `path` if it is in a subfolder. */
+  private async ensureParent(path: string) {
     if (path.includes('/')) await mkdir(parentDir(this.abs(path)), { recursive: true });
+  }
+  async write(path: string, content: string) {
+    await this.ensureParent(path);
     await writeTextFile(this.abs(path), content);
   }
   readBytes(path: string) {
     return readFile(this.abs(path));
   }
   async writeBytes(path: string, content: Uint8Array) {
-    if (path.includes('/')) await mkdir(parentDir(this.abs(path)), { recursive: true });
+    await this.ensureParent(path);
     await writeFile(this.abs(path), content);
   }
   exists(path: string) {
@@ -83,7 +91,7 @@ export class FolderVault implements Vault {
     return remove(this.abs(path));
   }
   async rename(from: string, to: string) {
-    if (to.includes('/')) await mkdir(parentDir(this.abs(to)), { recursive: true });
+    await this.ensureParent(to);
     await rename(this.abs(from), this.abs(to));
   }
 }
@@ -115,8 +123,7 @@ export class FileVault implements Vault {
     await writeTextFile(this.path, content);
   }
   abs(path: string) {
-    const s = sep(this.root);
-    return this.root + s + path.split('/').join(s);
+    return join(this.root, path);
   }
   /** Files next to the opened one are readable only if the OS granted them (e.g. dropped). */
   readBytes(path: string) {

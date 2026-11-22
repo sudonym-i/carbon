@@ -1,3 +1,4 @@
+/** Editor setup: CodeMirror extensions, keymaps, markup toggles and list continuation. */
 import { EditorSelection, EditorState, Extension } from '@codemirror/state';
 import { EditorView, keymap, drawSelection, dropCursor, highlightSpecialChars, placeholder } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';

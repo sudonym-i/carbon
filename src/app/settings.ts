@@ -16,11 +16,9 @@ import { toast } from './ui';
 import { pythonPane } from './pythonSettings';
 
 const FILE = '.carbon/typst.json';
-/** Where the app kept settings before it was renamed to Carbon; still read. */
-const LEGACY_FILE = '.typemd/typst.json';
 const KEY = 'typst-settings';
 
-export const typstSettings = signal<TypstSettings>(emptySettings());
+const typstSettings = signal<TypstSettings>(emptySettings());
 
 function parse(raw: string | null): TypstSettings {
   try {
@@ -34,7 +32,7 @@ function parse(raw: string | null): TypstSettings {
 
 async function load(v: Vault | null): Promise<TypstSettings> {
   if (!v) return emptySettings();
-  if (v instanceof FolderVault) return parse(await v.read(FILE).catch(() => v.read(LEGACY_FILE)).catch(() => null));
+  if (v instanceof FolderVault) return parse(await v.read(FILE).catch(() => null));
   return parse(store.get(KEY));
 }
 

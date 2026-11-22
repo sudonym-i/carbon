@@ -1,3 +1,4 @@
+/** DOM helpers: a typed `querySelector` shortcut and a small element builder. */
 export const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
 type Child = Node | string | null | undefined | false;

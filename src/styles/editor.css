@@ -135,49 +135,49 @@
 
 /* ------------------------------------------------------------ headings */
 /* Serif display headings in ink, like the Claude docs page titles. */
-.tm-h {
+.cb-h {
   font-family: var(--font-display);
   font-weight: 500;
   color: var(--text);
   line-height: 1.25;
   letter-spacing: -0.01em;
 }
-.tm-h1 {
+.cb-h1 {
   font-size: 2em;
   letter-spacing: -0.015em;
   padding-top: 0.5em !important;
   padding-bottom: 0.2em !important;
 }
-.tm-h2 {
+.cb-h2 {
   font-size: 1.45em;
   padding-top: 0.75em !important;
   padding-bottom: 0.1em !important;
 }
-.tm-h3 {
+.cb-h3 {
   font-size: 1.2em;
   padding-top: 0.6em !important;
 }
-.tm-h4,
-.tm-h5,
-.tm-h6 {
+.cb-h4,
+.cb-h5,
+.cb-h6 {
   font-size: 1.05em;
   padding-top: 0.5em !important;
 }
 
 /* ------------------------------------------------------------ inline markup */
-.tm-marker {
+.cb-marker {
   color: var(--text-faint);
   font-weight: normal;
   font-style: normal;
 }
-.tm-strong {
+.cb-strong {
   font-weight: 600;
   color: var(--text);
 }
-.tm-emph {
+.cb-emph {
   font-style: italic;
 }
-.tm-inline-code {
+.cb-inline-code {
   font-family: var(--font-mono);
   font-size: 0.84em;
   color: var(--text);
@@ -186,7 +186,7 @@
   border-radius: var(--radius-sm);
   padding: 0.12em 0.35em;
 }
-.tm-link {
+.cb-link {
   color: var(--link);
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--link) 40%, transparent);
@@ -194,21 +194,21 @@
   text-underline-offset: 3px;
   cursor: text;
 }
-.tm-link:hover {
+.cb-link:hover {
   text-decoration-color: var(--link);
 }
-.tm-ref-link {
+.cb-ref-link {
   color: var(--link);
   text-decoration: underline dotted;
   text-decoration-color: color-mix(in srgb, var(--link) 50%, transparent);
   text-underline-offset: 3px;
   cursor: pointer;
 }
-.tm-ref-missing {
+.cb-ref-missing {
   text-decoration: underline wavy color-mix(in srgb, var(--danger, #e5484d) 70%, transparent);
 }
-.tm-label,
-.tm-ref {
+.cb-label,
+.cb-ref {
   font-family: var(--font-mono);
   font-size: 0.78em;
   color: var(--accent-text);
@@ -216,48 +216,48 @@
   border-radius: 999px;
   padding: 0.1em 0.5em;
 }
-.tm-comment {
+.cb-comment {
   color: var(--text-faint);
   font-style: italic;
 }
-.tm-linebreak {
+.cb-linebreak {
   color: var(--text-faint);
 }
-.tm-code {
+.cb-code {
   font-family: var(--font-mono);
   font-size: 0.82em;
   color: var(--accent-text);
 }
-.tm-rule {
+.cb-rule {
   color: var(--text-faint);
 }
-.tm-rule-line,
-.tm-code-line {
+.cb-rule-line,
+.cb-code-line {
   line-height: 1.55;
 }
-.tm-math-src {
+.cb-math-src {
   font-family: var(--font-mono);
   font-size: 0.84em;
   color: var(--text-muted);
 }
 
 /* ------------------------------------------------------------ lists */
-.tm-bullet {
+.cb-bullet {
   display: inline-block;
   width: 0.7em;
   color: var(--text-faint);
   font-weight: 700;
 }
-.tm-list-mark {
+.cb-list-mark {
   color: var(--text-faint);
   font-variant-numeric: tabular-nums;
 }
-.tm-list-line {
+.cb-list-line {
   padding-left: 0.4em !important;
 }
 
 /* ------------------------------------------------------------ code blocks */
-.tm-codeblock {
+.cb-codeblock {
   font-family: var(--font-mono);
   font-size: 0.82em;
   line-height: 1.6;
@@ -266,19 +266,19 @@
   box-shadow: inset 1px 0 0 var(--border), inset -1px 0 0 var(--border);
   padding: 0 18px !important;
 }
-.tm-codeblock-first {
+.cb-codeblock-first {
   box-shadow: inset 1px 0 0 var(--border), inset -1px 0 0 var(--border), inset 0 1px 0 var(--border) !important;
   border-top-left-radius: var(--radius-md);
   border-top-right-radius: var(--radius-md);
   padding-top: 10px !important;
 }
-.tm-codeblock-last {
+.cb-codeblock-last {
   box-shadow: inset 1px 0 0 var(--border), inset -1px 0 0 var(--border), inset 0 -1px 0 var(--border) !important;
   border-bottom-left-radius: var(--radius-md);
   border-bottom-right-radius: var(--radius-md);
   padding-bottom: 10px !important;
 }
-.tm-code-lang {
+.cb-code-lang {
   float: right;
   font-family: var(--font-ui);
   font-size: 0.9em;
@@ -286,12 +286,12 @@
 }
 
 /* ------------------------------------------------------------ rendered Typst */
-.tm-math svg,
-.tm-block svg {
+.cb-math svg,
+.cb-block svg {
   display: inline-block;
   overflow: visible;
 }
-.tm-math-inline {
+.cb-math-inline {
   display: inline-block;
   vertical-align: middle;
   cursor: pointer;
@@ -299,8 +299,8 @@
   padding: 0 1px;
   border-radius: var(--radius-sm);
 }
-.tm-math-display,
-.tm-block {
+.cb-math-display,
+.cb-block {
   display: block;
   text-align: center;
   padding: 10px 0;
@@ -309,56 +309,56 @@
   border-radius: var(--radius-md);
   transition: background-color var(--dur-fast) var(--ease-out);
 }
-.tm-block {
+.cb-block {
   text-align: left;
 }
-.tm-math-display svg,
-.tm-block svg {
+.cb-math-display svg,
+.cb-block svg {
   max-width: 100%;
   height: auto;
 }
-.tm-math-inline:hover,
-.tm-math-display:hover,
-.tm-block:not(.tm-preview):hover {
+.cb-math-inline:hover,
+.cb-math-display:hover,
+.cb-block:not(.cb-preview):hover {
   background: var(--accent-soft);
 }
-.tm-preview {
+.cb-preview {
   cursor: default;
   margin: 6px 0 10px;
   padding: 12px 14px;
   background: var(--bg-subtle);
   border: 1px solid var(--border);
 }
-.tm-loading {
+.cb-loading {
   color: var(--text-faint);
   font-family: var(--font-mono);
   font-size: 0.8em;
   line-height: 1.5;
   white-space: pre-wrap;
 }
-.tm-error {
+.cb-error {
   line-height: 1.5;
   text-align: left;
 }
-.tm-error code {
+.cb-error code {
   font-size: 0.8em;
   color: var(--text-muted);
   white-space: pre-wrap;
 }
-.tm-error-msg {
+.cb-error-msg {
   font-family: var(--font-ui);
   font-size: var(--text-xs);
   color: var(--danger);
   white-space: pre-wrap;
   margin-top: 2px;
 }
-.tm-math-inline.tm-error {
+.cb-math-inline.cb-error {
   display: inline;
 }
-.tm-math-inline.tm-error .tm-error-msg {
+.cb-math-inline.cb-error .cb-error-msg {
   display: none;
 }
-.tm-math-inline.tm-error code {
+.cb-math-inline.cb-error code {
   text-decoration: underline wavy var(--danger);
 }
 
@@ -380,7 +380,7 @@
 }
 
 /* ------------------------------------------------------------ Python cells */
-.tm-cell-bar {
+.cb-cell-bar {
   float: right;
   display: inline-flex;
   align-items: center;
@@ -389,10 +389,10 @@
   font-size: 0.82em;
   color: var(--text-faint);
 }
-.tm-cell-bar-inline {
+.cb-cell-bar-inline {
   margin-left: 8px;
 }
-.tm-cell-run {
+.cb-cell-run {
   display: inline-grid;
   place-items: center;
   width: 22px;
@@ -407,11 +407,11 @@
     background-color var(--dur-fast) var(--ease-out),
     color var(--dur-fast) var(--ease-out);
 }
-.tm-cell-run:hover {
+.cb-cell-run:hover {
   background: var(--accent-soft);
   color: var(--accent-text);
 }
-.tm-run-all {
+.cb-run-all {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -428,44 +428,44 @@
     background-color var(--dur-fast) var(--ease-out),
     color var(--dur-fast) var(--ease-out);
 }
-.tm-run-all:hover {
+.cb-run-all:hover {
   background: var(--accent-soft);
   color: var(--accent-text);
 }
-.tm-run-all svg {
+.cb-run-all svg {
   width: 11px;
   height: 11px;
   fill: currentColor;
   stroke: none;
 }
-.tm-cell-run svg {
+.cb-cell-run svg {
   width: 12px;
   height: 12px;
   fill: currentColor;
 }
-.tm-cell-running .tm-cell-run,
-.tm-cell-queued .tm-cell-run {
+.cb-cell-running .cb-cell-run,
+.cb-cell-queued .cb-cell-run {
   color: var(--accent-text);
   border-color: var(--accent);
 }
-.tm-cell-running .tm-cell-info {
+.cb-cell-running .cb-cell-info {
   color: var(--accent-text);
 }
-.tm-cell-info {
+.cb-cell-info {
   font-variant-numeric: tabular-nums;
 }
-.tm-output {
+.cb-output {
   padding: 6px 0;
 }
-.tm-output-stale {
+.cb-output-stale {
   opacity: 0.5;
 }
-.tm-output-src {
+.cb-output-src {
   color: var(--text-faint);
   font-family: var(--font-mono);
   font-size: 0.82em;
 }
-.tm-cell-stream {
+.cb-cell-stream {
   margin: 4px 0 0;
   padding: 6px 0 6px 12px;
   border-left: 1.5px solid var(--accent);
@@ -474,24 +474,24 @@
   line-height: 1.5;
   color: var(--text-muted);
 }
-.tm-cell-stream pre {
+.cb-cell-stream pre {
   margin: 0;
   font: inherit;
   white-space: pre-wrap;
   max-height: 320px;
   overflow: auto;
 }
-.tm-cell-input {
+.cb-cell-input {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-top: 4px;
 }
-.tm-cell-input span {
+.cb-cell-input span {
   white-space: pre;
   color: var(--text);
 }
-.tm-cell-input input {
+.cb-cell-input input {
   flex: 1;
   min-width: 0;
   padding: 3px 8px;
@@ -502,6 +502,6 @@
   border-radius: var(--radius);
   outline: none;
 }
-.tm-cell-input input:focus {
+.cb-cell-input input:focus {
   border-color: var(--accent);
 }

@@ -54,20 +54,20 @@ function toHex(color: string): string {
 // ---------------------------------------------------------------- widgets
 
 function fill(el: HTMLElement, p: Promise<RenderResult>, view: EditorView, fallback: string) {
-  el.classList.add('tm-loading');
+  el.classList.add('cb-loading');
   el.textContent = fallback;
   p.then((res) => {
-    el.classList.remove('tm-loading');
+    el.classList.remove('cb-loading');
     if ('svg' in res) {
       el.innerHTML = res.svg;
-      el.classList.remove('tm-error');
+      el.classList.remove('cb-error');
     } else {
-      el.classList.add('tm-error');
+      el.classList.add('cb-error');
       el.textContent = '';
       const src = document.createElement('code');
       src.textContent = fallback;
       const msg = document.createElement('div');
-      msg.className = 'tm-error-msg';
+      msg.className = 'cb-error-msg';
       msg.textContent = res.error;
       el.append(src, msg);
     }
@@ -104,7 +104,7 @@ class MathWidget extends WidgetType {
   }
   toDOM(view: EditorView) {
     const el = document.createElement(this.block ? 'div' : 'span');
-    el.className = this.display ? 'tm-math tm-math-display' : 'tm-math tm-math-inline';
+    el.className = this.display ? 'cb-math cb-math-display' : 'cb-math cb-math-inline';
     // Block equations are laid out at full width so numbering sits at the margin.
     const p = this.block ? renderBlock(this.src, currentStyle, this.preamble) : renderMath(this.src, currentStyle, this.preamble);
     fill(el, p, view, sourceOf(this.src));
@@ -130,7 +130,7 @@ class BlockWidget extends WidgetType {
   }
   toDOM(view: EditorView) {
     const el = document.createElement('div');
-    el.className = this.preview ? 'tm-block tm-preview' : 'tm-block';
+    el.className = this.preview ? 'cb-block cb-preview' : 'cb-block';
     fill(el, renderBlock(this.src, currentStyle, this.preamble), view, sourceOf(this.src));
     if (!this.preview) selectOnClick(el, view, 0);
     return el;
@@ -154,7 +154,7 @@ class RefWidget extends WidgetType {
   }
   toDOM(view: EditorView) {
     const el = document.createElement('span');
-    el.className = this.target === null ? 'tm-ref tm-ref-missing' : 'tm-ref-link';
+    el.className = this.target === null ? 'cb-ref cb-ref-missing' : 'cb-ref-link';
     el.textContent = this.text;
     el.title = this.target === null ? `No label <${this.label}> in this note` : `@${this.label} · ⌘-click to jump`;
     el.addEventListener('mousedown', (e) => {
@@ -237,7 +237,7 @@ class BulletWidget extends WidgetType {
   }
   toDOM() {
     const el = document.createElement('span');
-    el.className = 'tm-bullet';
+    el.className = 'cb-bullet';
     el.textContent = '•';
     return el;
   }
@@ -252,7 +252,7 @@ class NumberWidget extends WidgetType {
   }
   toDOM() {
     const el = document.createElement('span');
-    el.className = 'tm-list-mark';
+    el.className = 'cb-list-mark';
     el.textContent = `${this.n}.`;
     return el;
   }
@@ -267,7 +267,7 @@ class LangWidget extends WidgetType {
   }
   toDOM() {
     const el = document.createElement('span');
-    el.className = 'tm-code-lang';
+    el.className = 'cb-code-lang';
     el.textContent = this.lang;
     return el;
   }
@@ -291,10 +291,10 @@ class RunWidget extends WidgetType {
   }
   toDOM(view: EditorView) {
     const el = document.createElement('span');
-    el.className = 'tm-cell-bar' + (this.inline ? ' tm-cell-bar-inline' : '') + (this.state ? ` tm-cell-${this.state}` : '');
+    el.className = 'cb-cell-bar' + (this.inline ? ' cb-cell-bar-inline' : '') + (this.state ? ` cb-cell-${this.state}` : '');
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'tm-cell-run';
+    btn.className = 'cb-cell-run';
     const busy = !!this.state;
     btn.title = busy ? 'Interrupt (stop the running cell)' : 'Run cell (⇧↩)';
     btn.setAttribute('aria-label', busy ? 'Interrupt cell' : 'Run cell');
@@ -315,12 +315,12 @@ class RunWidget extends WidgetType {
       if (cell) r.run(view, cell.from);
     });
     const info = document.createElement('span');
-    info.className = 'tm-cell-info';
+    info.className = 'cb-cell-info';
     if (this.state === 'running') info.textContent = 'running…';
     else if (this.state === 'queued') info.textContent = 'queued';
     else if (this.count !== null) info.textContent = this.stale ? `[${this.count}] · edited` : `[${this.count}]`;
     const lang = document.createElement('span');
-    lang.className = 'tm-cell-lang';
+    lang.className = 'cb-cell-lang';
     lang.textContent = this.lang;
     if (this.first) el.append(runAllButton(view));
     el.append(btn, info, lang);
@@ -334,7 +334,7 @@ class RunWidget extends WidgetType {
 function runAllButton(view: EditorView): HTMLButtonElement {
   const btn = document.createElement('button');
   btn.type = 'button';
-  btn.className = 'tm-run-all';
+  btn.className = 'cb-run-all';
   btn.title = 'Run all cells (⌘⇧↩)';
   btn.innerHTML = `${icons.playAll}<span>Run all</span>`;
   btn.addEventListener('mousedown', (e) => {
@@ -374,18 +374,18 @@ class OutputWidget extends WidgetType {
     return true;
   }
   private paint(el: HTMLElement, view: EditorView) {
-    el.className = 'tm-block tm-output' + (this.stale ? ' tm-output-stale' : '');
+    el.className = 'cb-block cb-output' + (this.stale ? ' cb-output-stale' : '');
     el.title = this.stale ? 'The cell changed since this output was produced' : '';
     const token = (el.dataset.render = String(Number(el.dataset.render ?? 0) + 1));
     renderBlock(this.src, currentStyle, this.preamble).then((res) => {
       if (el.dataset.render !== token) return; // a newer output replaced it
       if ('svg' in res) {
-        el.classList.remove('tm-error');
+        el.classList.remove('cb-error');
         el.innerHTML = res.svg;
       } else {
-        el.classList.add('tm-error');
+        el.classList.add('cb-error');
         const msg = document.createElement('div');
-        msg.className = 'tm-error-msg';
+        msg.className = 'cb-error-msg';
         msg.textContent = res.error;
         el.replaceChildren(msg);
       }
@@ -414,7 +414,7 @@ class StreamWidget extends WidgetType {
   }
   toDOM(view: EditorView) {
     const el = document.createElement('div');
-    el.className = 'tm-cell-stream';
+    el.className = 'cb-cell-stream';
     if (this.text) {
       const pre = document.createElement('pre');
       pre.textContent = collapseCR(this.text);
@@ -422,7 +422,7 @@ class StreamWidget extends WidgetType {
     }
     if (this.prompt) {
       const row = document.createElement('label');
-      row.className = 'tm-cell-input';
+      row.className = 'cb-cell-input';
       const label = document.createElement('span');
       label.textContent = this.prompt.text || 'Input';
       const input = document.createElement('input');
@@ -458,7 +458,7 @@ const mark = (cls: string) => Decoration.mark({ class: cls });
 const line = (cls: string) => Decoration.line({ class: cls });
 const bullet = Decoration.replace({ widget: new BulletWidget() });
 
-const markerMark = mark('tm-marker');
+const markerMark = mark('cb-marker');
 
 function build(state: EditorState): DecorationSet {
   const doc = state.doc;
@@ -539,11 +539,11 @@ function build(state: EditorState): DecorationSet {
         skipUntil = b;
         continue;
       }
-      eachLine(o.from, o.to, (l) => out.push(line('tm-output-src').range(l.from)));
+      eachLine(o.from, o.to, (l) => out.push(line('cb-output-src').range(l.from)));
     }
     switch (nd.type) {
       case 'heading': {
-        out.push(line(`tm-h tm-h${Math.min(nd.level, 6)}`).range(doc.lineAt(nd.from).from));
+        out.push(line(`cb-h cb-h${Math.min(nd.level, 6)}`).range(doc.lineAt(nd.from).from));
         if (nd.to > nd.from) {
           const active = touches(nd.from, nd.to);
           out.push((active ? markerMark : hide).range(nd.from, nd.markTo));
@@ -552,7 +552,7 @@ function build(state: EditorState): DecorationSet {
       }
       case 'strong':
       case 'emph': {
-        const cls = nd.type === 'strong' ? 'tm-strong' : 'tm-emph';
+        const cls = nd.type === 'strong' ? 'cb-strong' : 'cb-emph';
         out.push(mark(cls).range(nd.from, nd.to));
         const active = touches(nd.from, nd.to);
         out.push((active ? markerMark : hide).range(nd.from, nd.from + 1));
@@ -561,7 +561,7 @@ function build(state: EditorState): DecorationSet {
       }
       case 'raw': {
         const active = touches(nd.from, nd.to);
-        out.push(mark('tm-inline-code').range(nd.from, nd.to));
+        out.push(mark('cb-inline-code').range(nd.from, nd.to));
         if (!active && nd.to - nd.from > 2) {
           out.push(hide.range(nd.from, nd.from + 1));
           out.push(hide.range(nd.to - 1, nd.to));
@@ -582,12 +582,12 @@ function build(state: EditorState): DecorationSet {
           }
         }
         eachLine(nd.from, nd.to, (l, first, last) => {
-          let cls = 'tm-codeblock';
-          if (first) cls += ' tm-codeblock-first';
-          if (last) cls += ' tm-codeblock-last';
+          let cls = 'cb-codeblock';
+          if (first) cls += ' cb-codeblock-first';
+          if (last) cls += ' cb-codeblock-last';
           out.push(line(cls).range(l.from));
         });
-        out.push(mark('tm-codeblock-text').range(nd.openTo, nd.closeFrom));
+        out.push(mark('cb-codeblock-text').range(nd.openTo, nd.closeFrom));
         if (active) {
           out.push(markerMark.range(nd.from, nd.openTo));
           if (nd.closeFrom < nd.to) out.push(markerMark.range(nd.closeFrom, nd.to));
@@ -612,7 +612,7 @@ function build(state: EditorState): DecorationSet {
             skipUntil = nd.to;
           }
         } else {
-          out.push(mark('tm-math-src').range(nd.from, nd.to));
+          out.push(mark('cb-math-src').range(nd.from, nd.to));
           if (block) {
             // Live preview underneath while editing, like Obsidian.
             const b = doc.lineAt(nd.to).to;
@@ -630,20 +630,20 @@ function build(state: EditorState): DecorationSet {
             out.push(Decoration.replace({ widget: new BlockWidget(src, preamble, key, false), block: true }).range(a, b));
             skipUntil = b;
           } else {
-            eachLine(nd.from, nd.to, (l) => out.push(line('tm-code-line').range(l.from)));
-            out.push(mark('tm-code').range(nd.from, nd.to));
+            eachLine(nd.from, nd.to, (l) => out.push(line('cb-code-line').range(l.from)));
+            out.push(mark('cb-code').range(nd.from, nd.to));
             const b = doc.lineAt(nd.to).to;
             out.push(Decoration.widget({ widget: new BlockWidget(src, preamble, key, true), block: true, side: 1 }).range(b));
           }
         } else if (nd.kind === 'rule') {
-          eachLine(nd.from, nd.to, (l) => out.push(line('tm-rule-line').range(l.from)));
-          out.push(mark('tm-code tm-rule').range(nd.from, nd.to));
+          eachLine(nd.from, nd.to, (l) => out.push(line('cb-rule-line').range(l.from)));
+          out.push(mark('cb-code cb-rule').range(nd.from, nd.to));
         } else {
           const link = LINK_RE.exec(text.slice(nd.from, nd.to));
           if (link && !touches(nd.from, nd.to)) {
             // Show only the link text (or the URL), like the rendered page.
             const href = link[1].replace(/\\(.)/g, '$1');
-            const linkMark = Decoration.mark({ class: 'tm-link', attributes: { 'data-href': href, title: `${href} · ⌘-click to open` } });
+            const linkMark = Decoration.mark({ class: 'cb-link', attributes: { 'data-href': href, title: `${href} · ⌘-click to open` } });
             if (link[2] !== undefined && link[2].trim() !== '') {
               const bodyFrom = nd.to - 1 - link[2].length;
               out.push(hide.range(nd.from, bodyFrom));
@@ -657,23 +657,23 @@ function build(state: EditorState): DecorationSet {
               out.push(hide.range(urlTo, nd.to));
             }
           } else {
-            out.push(mark('tm-code').range(nd.from, nd.to));
+            out.push(mark('cb-code').range(nd.from, nd.to));
           }
         }
         break;
       }
       case 'comment':
-        out.push(mark('tm-comment').range(nd.from, nd.to));
+        out.push(mark('cb-comment').range(nd.from, nd.to));
         break;
       case 'link':
-        out.push(Decoration.mark({ class: 'tm-link', attributes: { 'data-href': text.slice(nd.from, nd.to) } }).range(nd.from, nd.to));
+        out.push(Decoration.mark({ class: 'cb-link', attributes: { 'data-href': text.slice(nd.from, nd.to) } }).range(nd.from, nd.to));
         break;
       case 'label':
-        out.push(mark('tm-label').range(nd.from, nd.to));
+        out.push(mark('cb-label').range(nd.from, nd.to));
         break;
       case 'ref': {
         if (touches(nd.from, nd.to)) {
-          out.push(mark('tm-ref').range(nd.from, nd.to));
+          out.push(mark('cb-ref').range(nd.from, nd.to));
           break;
         }
         labels ??= resolveLabels(text, nodes, preamble);
@@ -685,18 +685,18 @@ function build(state: EditorState): DecorationSet {
       case 'list': {
         const l = doc.lineAt(nd.from);
         const indent = nd.from - l.from;
-        out.push(Decoration.line({ class: 'tm-list-line', attributes: { style: `--indent: ${indent}` } }).range(l.from));
+        out.push(Decoration.line({ class: 'cb-list-line', attributes: { style: `--indent: ${indent}` } }).range(l.from));
         const active = touches(nd.from, nd.to);
         const num = enumNumbers.get(nd.from);
         if (nd.kind === 'bullet' && !active) out.push(bullet.range(nd.from, nd.to));
         else if (num !== undefined && !active) out.push(Decoration.replace({ widget: new NumberWidget(num) }).range(nd.from, nd.to));
-        else out.push(mark('tm-list-mark').range(nd.from, nd.to));
+        else out.push(mark('cb-list-mark').range(nd.from, nd.to));
         break;
       }
       case 'term': {
         const active = touches(nd.from, nd.to);
         out.push((active ? markerMark : hide).range(nd.from, nd.markTo));
-        out.push(mark('tm-strong').range(nd.markTo, nd.termTo));
+        out.push(mark('cb-strong').range(nd.markTo, nd.termTo));
         if (!active) out.push(hide.range(nd.termTo, nd.to));
         else out.push(markerMark.range(nd.termTo, nd.to));
         break;
@@ -706,7 +706,7 @@ function build(state: EditorState): DecorationSet {
         else out.push(markerMark.range(nd.from, nd.from + 1));
         break;
       case 'linebreak':
-        out.push(mark('tm-linebreak').range(nd.from, nd.to));
+        out.push(mark('cb-linebreak').range(nd.from, nd.to));
         break;
     }
   }
@@ -731,7 +731,7 @@ export const livePreview = StateField.define<DecorationSet>({
 /** Cmd/Ctrl-click opens links. */
 export const linkClick = EditorView.domEventHandlers({
   mousedown(e) {
-    const target = (e.target as HTMLElement).closest('.tm-link') as HTMLElement | null;
+    const target = (e.target as HTMLElement).closest('.cb-link') as HTMLElement | null;
     if (target && (e.metaKey || e.ctrlKey)) {
       const href = target.dataset.href;
       if (href) openUrl(href).catch((err) => console.warn('Could not open link', err));

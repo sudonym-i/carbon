@@ -47,7 +47,6 @@ pub fn run() {
     .invoke_handler(tauri::generate_handler![
       take_opened_paths,
       kernel::python_check,
-      kernel::venv_create,
       kernel::pip_run,
       kernel::pip_list,
       kernel::kernel_start,
@@ -71,15 +70,15 @@ pub fn run() {
     .build(tauri::generate_context!())
     .expect("error while building Carbon");
 
-  app.run(|_app, _event| {
-    if let tauri::RunEvent::Exit = _event {
-      _app.state::<kernel::Kernels>().shutdown_all();
+  app.run(|app, event| {
+    if let tauri::RunEvent::Exit = event {
+      app.state::<kernel::Kernels>().shutdown_all();
     }
     // macOS delivers file-association opens as an event, both at launch and while running.
     #[cfg(target_os = "macos")]
-    if let tauri::RunEvent::Opened { urls } = _event {
+    if let tauri::RunEvent::Opened { urls } = event {
       let paths = urls.into_iter().filter_map(|u| u.to_file_path().ok()).collect();
-      handle_opened(_app, paths);
+      handle_opened(app, paths);
     }
   });
 }

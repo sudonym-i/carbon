@@ -30,7 +30,6 @@ export interface Package {
 }
 
 export const pythonCheck = (python: string, root: string) => invoke<PythonInfo>('python_check', { python, root });
-export const venvCreate = (root: string) => invoke<string>('venv_create', { root });
 /** `pip install` / `pip uninstall -y` with `args` as typed, in the folder's environment. */
 export const pipRun = (python: string, root: string, args: string[], uninstall = false) => invoke<void>('pip_run', { python, root, args, uninstall });
 export const pipList = (python: string, root: string) => invoke<Package[]>('pip_list', { python, root });

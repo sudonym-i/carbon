@@ -320,7 +320,7 @@ const splitList = (s: string) =>
     .filter(Boolean);
 
 /** A field value as a Typst expression, or null if unset. */
-export function fieldExpr(f: Field, v: string | boolean | undefined): string | null {
+function fieldExpr(f: Field, v: string | boolean | undefined): string | null {
   if (v === undefined || v === '') return null;
   if (f.type === 'bool') return v ? 'true' : 'false';
   const s = String(v).trim();

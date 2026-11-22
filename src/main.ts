@@ -1,3 +1,5 @@
+/** Entry point: loads the styles, creates the editor and starts every app module. */
+
 // macOS app window: transparent with vibrancy behind the cards (see shell.css).
 if ('__TAURI_INTERNALS__' in window && /Mac/.test(navigator.platform)) document.documentElement.classList.add('vibrancy');
 

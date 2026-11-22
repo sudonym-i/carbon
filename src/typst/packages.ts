@@ -11,7 +11,7 @@
 import { MemoryAccessModel } from '@myriaddreamin/typst.ts';
 import { TypstSnippet } from '@myriaddreamin/typst.ts/contrib/snippet';
 
-export const REGISTRY = 'https://packages.typst.org/preview/';
+const REGISTRY = 'https://packages.typst.org/preview/';
 const IMPORT_RE = /@preview\/([a-z0-9][a-z0-9-]*):(\d+\.\d+\.\d+)/g;
 
 /** `name-version` → gzipped package archive. */
