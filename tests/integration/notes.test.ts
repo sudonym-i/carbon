@@ -163,6 +163,15 @@ describe('outside changes', () => {
     expect(app.toasts().join()).toMatch(/was deleted or moved outside Carbon/);
   });
 
+  it('deleting the open folder is reported once, without an unhandled error', async () => {
+    const app = await bootApp({ folder: '/n', files });
+    app.fake.fs.externalRemove('/n');
+    await until(() => app.toasts().some((t) => t.includes('“n” is no longer available')), { message: 'toast' });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(app.toasts().filter((t) => t.includes('no longer available'))).toHaveLength(1);
+    expect(app.state.current.get()).toBe('a.typ'); // the open note stays open
+  });
+
   it('switching vaults stops the old watcher', async () => {
     const app = await bootApp({ folder: '/n', files: { ...files, '/m/x.typ': '' } });
     await until(() => app.fake.fs.watcherCount === 1);

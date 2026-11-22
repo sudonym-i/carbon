@@ -356,7 +356,15 @@ async function onDiskChange(v: Vault, paths: string[]) {
 async function startWatching(v: Vault) {
   try {
     const target = v instanceof FileVault ? v.path : v.root;
-    const stop = await watch(target, (e) => onDiskChange(v, e.paths), { recursive: v.kind === 'folder', delayMs: 300 });
+    let warned = false;
+    const onEvent = (paths: string[]) =>
+      onDiskChange(v, paths).catch((e) => {
+        // Typically the folder itself was deleted or moved: say so once, keep the open notes.
+        if (warned || vault.get() !== v) return;
+        warned = true;
+        toast(String((e as Error)?.message ?? e), { kind: 'error', title: `“${v.name}” is no longer available` });
+      });
+    const stop = await watch(target, (e) => onEvent(e.paths), { recursive: v.kind === 'folder', delayMs: 300 });
     if (vault.get() === v) unwatch = stop;
     else stop();
   } catch (e) {
