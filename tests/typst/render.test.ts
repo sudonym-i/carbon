@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { useLocalWasm } from '../support/typst-wasm';
+import { networkRequests, useLocalWasm } from '../support/typst-wasm';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -24,6 +24,19 @@ const svgOf = (r: render.RenderResult) => {
 };
 
 describe('real Typst compiler', () => {
+  it('uses the bundled fonts, never the font CDN', async () => {
+    expect(render.bundledFonts.map((u) => u.split('/').pop())).toEqual(
+      expect.arrayContaining(['LibertinusSerif-Regular.otf', 'NewCMMath-Regular.otf', 'NewCM10-Regular.otf', 'DejaVuSansMono.ttf']),
+    );
+    expect(render.bundledFonts).toHaveLength(17);
+    // Text in each family renders with real glyphs (an empty font set renders nothing).
+    for (const font of ['Libertinus Serif', 'New Computer Modern', 'DejaVu Sans Mono']) {
+      const svg = svgOf(await render.renderBlock(`#text(font: "${font}", fallback: false)[Hello]`, style, ''));
+      expect(svg, font).toMatch(/<path|<use/);
+    }
+    expect(networkRequests).toEqual([]);
+  });
+
   it('renders inline math to SVG', async () => {
     const svg = svgOf(await render.renderMath('$x^2 + y^2$', style, ''));
     expect(svg).toMatch(/^<svg/);

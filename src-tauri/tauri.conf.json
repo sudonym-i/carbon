@@ -43,7 +43,7 @@
         "style-src": "'self' 'unsafe-inline'",
         "img-src": "'self' data: blob:",
         "font-src": "'self' data:",
-        "connect-src": "'self' ipc: http://ipc.localhost https://cdn.jsdelivr.net https://packages.typst.org"
+        "connect-src": "'self' ipc: http://ipc.localhost https://packages.typst.org"
       },
       "devCsp": {
         "default-src": "'self'",
@@ -51,7 +51,7 @@
         "style-src": "'self' 'unsafe-inline'",
         "img-src": "'self' data: blob:",
         "font-src": "'self' data:",
-        "connect-src": "'self' ipc: http://ipc.localhost ws://localhost:5173 https://cdn.jsdelivr.net https://packages.typst.org"
+        "connect-src": "'self' ipc: http://ipc.localhost ws://localhost:5173 https://packages.typst.org"
       }
     }
   },

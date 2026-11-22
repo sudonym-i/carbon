@@ -3,7 +3,6 @@ dist
 .DS_Store
 
 # Test output and caches
-.cache/
 coverage/
 perf/results/
 playwright-report/

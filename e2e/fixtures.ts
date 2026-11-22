@@ -6,7 +6,6 @@
 import { test as base, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { cachedFont, FONT_HOST } from '../tests/support/fontCache';
 
 // Directory of this file (ESM; vitest may also provide __dirname).
 const HERE: string = (import.meta as any).dirname ?? __dirname;
@@ -48,12 +47,13 @@ export const test = base.extend<{ carbon: Carbon }>({
       if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`);
     });
 
-    // Fonts from the local cache; packages and anything else external are blocked.
-    await page.route(FONT_HOST, async (route) => {
-      const bytes = await cachedFont(route.request().url());
-      await (bytes ? route.fulfill({ body: Buffer.from(bytes) }) : route.abort());
+    // The app must not need the network: Typst fonts are bundled, and any
+    // request to the old font CDN or to Typst Universe is blocked and counted.
+    const external: string[] = [];
+    await page.route(/^https:\/\/(cdn\.jsdelivr\.net|packages\.typst\.org)\//, (route) => {
+      external.push(route.request().url());
+      return route.abort();
     });
-    await page.route(/^https:\/\/packages\.typst\.org\//, (route) => route.fulfill({ status: 404, body: 'blocked in tests' }));
 
     const isMac = process.platform === 'darwin';
     const mod = isMac ? 'Meta' : 'Control';
@@ -98,6 +98,7 @@ export const test = base.extend<{ carbon: Carbon }>({
     };
     await use(carbon);
     expect(errors, 'page errors').toEqual([]);
+    expect(external, 'network requests').toEqual([]);
   },
 });
 

@@ -3,21 +3,24 @@
  * Typst compiler (typst.ts in Node), so the lookup panel never shows an example
  * that fails. Run: node scripts/check-typst.mjs
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { reference, symbols } from '../src/typst/reference.ts';
 import { sections, toPreamble } from '../src/typst/settings.ts';
 import { templatePreamble, templates } from '../src/typst/templates.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const { $typst } = await import(`${root}node_modules/@myriaddreamin/typst.ts/dist/esm/contrib/snippet.mjs`);
+const { $typst, TypstSnippet } = await import(`${root}node_modules/@myriaddreamin/typst.ts/dist/esm/contrib/snippet.mjs`);
 const wasm = readFileSync(`${root}node_modules/@myriaddreamin/typst-ts-web-compiler/pkg/typst_ts_web_compiler_bg.wasm`);
 $typst.setCompilerInitOptions({ getModule: () => wasm });
 
 // Packages: the same loader as the app (minus IndexedDB): imports are
 // downloaded, with their dependencies, before each compilation.
 const { packageProviders, prefetchPackages } = await import('../src/typst/packages.ts');
-$typst.use(...packageProviders());
+// The fonts bundled with the app (src/typst/fonts), not the CDN defaults.
+const fontDir = `${root}src/typst/fonts/`;
+const fonts = readdirSync(fontDir).filter((f) => /\.(otf|ttf)$/.test(f)).map((f) => new Uint8Array(readFileSync(fontDir + f)));
+$typst.use(TypstSnippet.disableDefaultFontAssets(), TypstSnippet.preloadFonts(fonts), ...packageProviders());
 
 const errMsg = (e) => {
   const raw = String(e);

@@ -65,7 +65,7 @@ behavior around the cursor is easy to break in ways a type check won't catch.
 | Command | What it covers | Needs |
 | --- | --- | --- |
 | `pnpm test` | Unit tests (`tests/unit/`) and integration tests (`tests/integration/`) | — |
-| `pnpm test:typst` | The real Typst compiler: snippets, page preview, PDF export, showcase under every template | Network once, for fonts |
+| `pnpm test:typst` | The real Typst compiler: snippets, page preview, PDF export, showcase under every template | — |
 | `pnpm test:e2e` | The web UI in Chromium and WebKit, driven by Playwright (`e2e/`) | `pnpm exec playwright install chromium webkit` |
 | `pnpm test:rust` | Interpreter and virtualenv resolution in `src-tauri/src/kernel.rs` | — |
 | `pnpm test:py` | The Python kernel's JSON-lines protocol | Python 3 (matplotlib optional) |
@@ -83,9 +83,9 @@ answers with `t.dialog.open.push(path)`, and simulate other programs with
 `t.fs.externalWrite(path, text)`.
 
 **Typst in tests.** Unit and integration tests stub the renderer; the `typst`
-project and E2E use the real compiler. Its fonts are cached in
-`.cache/typst-fonts/` after the first run, and E2E never reaches the network
-(fonts come from that cache; Typst Universe requests are blocked).
+project and E2E use the real compiler with the fonts bundled in
+`src/typst/fonts/`. Nothing reaches the network: tests fail on any request to
+the old font CDN, and E2E also blocks Typst Universe.
 
 **Known bugs** are pinned with `it.fails(...)` and a comment; remove `.fails`
 when fixing them.

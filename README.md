@@ -146,11 +146,11 @@ dialog or from Finder.
 
 ## Network access
 
-Carbon works offline once its resources are cached. It makes these requests:
+Carbon works offline: the Typst compiler and its fonts ship with the app. The
+only request it makes is to:
 
-- **cdn.jsdelivr.net**: fonts for the Typst compiler, fetched on first use.
 - **packages.typst.org**: Typst Universe packages, only for `@preview/…`
-  imports in your notes.
+  imports in your notes (cached for offline use after the first download).
 
 Nothing else is sent anywhere. The allowed hosts are fixed by the content
 security policy in [`src-tauri/tauri.conf.json`](src-tauri/tauri.conf.json).
@@ -189,6 +189,7 @@ including the offline reference, is about 210 KB gzipped.
 | `src/editor/setup.ts` | Editor extensions, keymaps, list continuation |
 | `src/typst/parse.ts` | Small, forgiving scanner for Typst markup |
 | `src/typst/render.ts` | typst.ts wrapper: snippets → SVG, documents → SVG / PDF |
+| `src/typst/fonts/` | Fonts bundled for the Typst compiler, with their licenses |
 | `src/typst/packages.ts` | Typst Universe package download and cache |
 | `src/typst/settings.ts` | Settings schema (core `#set` rules) → Typst preamble |
 | `src/typst/templates.ts` | Built-in page templates for preview and export |
@@ -224,6 +225,9 @@ before opening a pull request.
 Carbon is released under the [MIT License](LICENSE).
 
 The bundled Computer Modern Unicode fonts in `src/fonts/` are under the SIL
-Open Font License; see [`src/fonts/OFL.txt`](src/fonts/OFL.txt).
+Open Font License; see [`src/fonts/OFL.txt`](src/fonts/OFL.txt). The Typst
+compiler's fonts in `src/typst/fonts/` (Libertinus Serif, New Computer Modern,
+DejaVu Sans Mono) are under their own free licenses; see
+[`src/typst/fonts/NOTICE`](src/typst/fonts/NOTICE).
 
 Carbon is not affiliated with Typst GmbH.

@@ -3,16 +3,23 @@
  * Compiles small snippets (equations, tables, figures…) to SVG for inline
  * display, and whole documents to SVG (page preview) / PDF.
  */
-import { $typst } from '@myriaddreamin/typst.ts/contrib/snippet';
+import { $typst, TypstSnippet } from '@myriaddreamin/typst.ts/contrib/snippet';
 import compilerWasm from '@myriaddreamin/typst-ts-web-compiler/pkg/typst_ts_web_compiler_bg.wasm?url';
 import rendererWasm from '@myriaddreamin/typst-ts-renderer/pkg/typst_ts_renderer_bg.wasm?url';
 import { packageHint, packageProviders, prefetchPackages } from './packages';
+
+/**
+ * The compiler's fonts (Libertinus Serif, New Computer Modern + Math, DejaVu
+ * Sans Mono) ship with the app, so nothing is downloaded at first launch.
+ * Licenses: ./fonts/NOTICE.
+ */
+export const bundledFonts: string[] = Object.values(import.meta.glob<string>('./fonts/*.{otf,ttf}', { query: '?url', import: 'default', eager: true }));
 
 // $typst is a process-wide singleton; on hot reload it is already set up.
 try {
   $typst.setCompilerInitOptions({ getModule: () => compilerWasm });
   $typst.setRendererInitOptions({ getModule: () => rendererWasm });
-  $typst.use(...packageProviders());
+  $typst.use(TypstSnippet.disableDefaultFontAssets(), TypstSnippet.preloadFonts(bundledFonts), ...packageProviders());
 } catch {
   /* already initialized */
 }

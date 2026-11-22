@@ -15,7 +15,7 @@ const walk = (d) => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirect
 const totals = { js: [0, 0], css: [0, 0], wasm: [0, 0], fonts: [0, 0] };
 for (const f of walk(dist)) {
   const ext = extname(f);
-  const kind = ext === '.js' ? 'js' : ext === '.css' ? 'css' : ext === '.wasm' ? 'wasm' : ext === '.woff2' ? 'fonts' : null;
+  const kind = ext === '.js' ? 'js' : ext === '.css' ? 'css' : ext === '.wasm' ? 'wasm' : ['.woff2', '.otf', '.ttf'].includes(ext) ? 'fonts' : null;
   if (!kind) continue;
   const buf = readFileSync(f);
   totals[kind][0] += buf.length;

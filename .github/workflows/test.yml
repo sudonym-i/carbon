@@ -28,12 +28,6 @@ jobs:
           node-version: '${{ env.NODE_VERSION }}'
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Typst fonts cache
-        uses: actions/cache@v4
-        with:
-          path: .cache/typst-fonts
-          key: typst-fonts-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: typst-fonts-
       - run: pnpm build
       - run: pnpm typecheck:tests
       - run: pnpm test:coverage
@@ -59,12 +53,6 @@ jobs:
           node-version: '${{ env.NODE_VERSION }}'
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Typst fonts cache
-        uses: actions/cache@v4
-        with:
-          path: .cache/typst-fonts
-          key: typst-fonts-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: typst-fonts-
       - run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
       - run: pnpm exec playwright test --project ${{ matrix.browser }}
       - uses: actions/upload-artifact@v4
@@ -108,12 +96,6 @@ jobs:
           node-version: '${{ env.NODE_VERSION }}'
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Typst fonts cache
-        uses: actions/cache@v4
-        with:
-          path: .cache/typst-fonts
-          key: typst-fonts-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: typst-fonts-
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm exec vitest run --project perf
       - run: pnpm build && node scripts/bundle-size.mjs
