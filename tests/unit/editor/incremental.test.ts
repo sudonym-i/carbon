@@ -18,11 +18,17 @@ vi.mock('../../../src/typst/render', () => ({
 }));
 
 const { editorExtensions } = await import('../../../src/editor/setup');
-const { livePreview } = await import('../../../src/editor/livePreview');
+const { livePreview, livePreviewTesting: T } = await import('../../../src/editor/livePreview');
 const { setRun, endRun, appendStream } = await import('../../../src/python/status');
 
 const ext = editorExtensions(() => {});
-const fresh = (s: EditorState) => EditorState.create({ doc: s.doc, selection: s.selection, extensions: ext }).field(livePreview);
+/** A from-scratch build of `s`, decorating the same ranges with the same (applied) rules. */
+const fresh = (s: EditorState) => {
+  const { shown, preamble } = T.model(s);
+  return EditorState.create({ doc: s.doc, selection: s.selection, extensions: ext })
+    .update({ effects: T.rebuildWith.of({ shown, preamble }) })
+    .state.field(livePreview);
+};
 
 function dump(set: DecorationSet, s: EditorState): string[] {
   const out: string[] = [];
@@ -94,6 +100,77 @@ describe('incremental live preview', () => {
       }),
       { numRuns: 400 },
     );
+  });
+
+  it('random edits, selections and scrolling with only part of the note decorated (property)', () => {
+    const base = note(3_000);
+    const step = fc.oneof(
+      fc.record({ kind: fc.constant('edit' as const), at: fc.nat(), len: fc.nat(30), text: fc.constantFrom(...snippets) }),
+      fc.record({ kind: fc.constant('select' as const), at: fc.nat(), len: fc.nat(40) }),
+      fc.record({ kind: fc.constant('show' as const), at: fc.nat(), len: fc.nat(600) }),
+      fc.record({ kind: fc.constant('apply' as const) }),
+    );
+    fc.assert(
+      fc.property(fc.nat(2_500), fc.nat(800), fc.array(step, { minLength: 1, maxLength: 12 }), (from, len, steps) => {
+        let s = EditorState.create({ doc: base, extensions: ext });
+        s = s.update({ effects: T.rebuildWith.of({ shown: [[from, from + len]], preamble: T.model(s).preamble }) }).state;
+        same(s);
+        for (const st of steps) {
+          const n = s.doc.length;
+          if (st.kind === 'edit') {
+            const at = st.at % (n + 1);
+            s = s.update({ changes: { from: at, to: Math.min(n, at + st.len), insert: st.text }, selection: { anchor: at + st.text.length } }).state;
+          } else if (st.kind === 'select') {
+            const a = st.at % (n + 1);
+            s = s.update({ selection: { anchor: a, head: Math.min(n, a + st.len) } }).state;
+          } else if (st.kind === 'show') {
+            const a = st.at % (n + 1);
+            s = s.update({ effects: T.showRange.of([a, Math.min(n, a + st.len)]) }).state;
+          } else {
+            s = s.update({ effects: T.applyPreamble.of(null) }).state;
+          }
+          same(s);
+        }
+      }),
+      { numRuns: 400 },
+    );
+  });
+
+  it('outside the shown ranges, only blocks are rendered; scrolling there decorates the rest', () => {
+    let s = EditorState.create({ doc: note(60_000), extensions: ext });
+    const far = s.doc.length - 5_000;
+    const between = (from: number, to: number) => dump(s.field(livePreview), s).filter((d) => +d.split('-')[0] >= from && +d.split('-')[0] < to);
+    const tail = () => between(far, s.doc.length);
+    expect(T.model(s).shown.every(([, b]) => b < far)).toBe(true);
+    expect(tail().some((d) => d.includes('block'))).toBe(true); // rendered equations and tables keep their height
+    expect(tail().some((d) => d.includes('cb-h'))).toBe(false); // no heading styles yet
+    s = s.update({ effects: T.showRange.of([far, s.doc.length]) }).state;
+    expect(tail().some((d) => d.includes('cb-h'))).toBe(true);
+    same(s);
+    // Everything shown equals the plain full build.
+    s = s.update({ effects: T.showRange.of([0, s.doc.length]) }).state;
+    const all = EditorState.create({ doc: s.doc, selection: s.selection, extensions: ext });
+    expect(dump(s.field(livePreview), s)).toEqual(dump(all.update({ effects: T.rebuildWith.of({ shown: [[0, s.doc.length]], preamble: T.model(all).preamble }) }).state.field(livePreview), s));
+  });
+
+  it('typing in a rule keeps rendered snippets on the old rules until it is applied or the cursor leaves', () => {
+    const doc = '#set text(size: 11pt)\n\npara\n\n$ x $\n\nend';
+    const preambles = (st: EditorState) => [...new Set(dump(st.field(livePreview), st).filter((d) => d.includes('MathWidget')).map((d) => JSON.parse(d.slice(d.indexOf('{'), d.lastIndexOf('}') + 1)).preamble))];
+    let s = EditorState.create({ doc, extensions: ext });
+    const at = doc.indexOf('11pt') + 2;
+    s = s.update({ changes: { from: at, insert: '5' }, selection: { anchor: at + 1 } }).state;
+    expect(T.model(s).pending).toBe(true);
+    expect(preambles(s)).toEqual(['#set text(size: 11pt)']);
+    same(s);
+    const applied = s.update({ effects: T.applyPreamble.of(null) }).state;
+    expect(T.model(applied).pending).toBe(false);
+    expect(preambles(applied)).toEqual(['#set text(size: 115pt)']);
+    // Moving the cursor out of the rule applies it too.
+    const left = s.update({ selection: { anchor: doc.indexOf('para') + 1 } }).state;
+    expect(preambles(left)).toEqual(['#set text(size: 115pt)']);
+    // An edit outside a rule (e.g. deleting a rule line from elsewhere) applies right away.
+    const del = EditorState.create({ doc, extensions: ext, selection: { anchor: doc.length } }).update({ changes: { from: 0, to: 22 } }).state;
+    expect(preambles(del)).toEqual(['']);
   });
 
   /** Insert `text` at `at` and check against a full build. */

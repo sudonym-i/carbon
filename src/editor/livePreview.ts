@@ -9,7 +9,7 @@
  */
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { ChangeSet, EditorState, Range, StateEffect, StateField, Text, Transaction } from '@codemirror/state';
-import { Decoration, DecorationSet, EditorView, WidgetType } from '@codemirror/view';
+import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetType } from '@codemirror/view';
 import { collectPreamble, Edit, Node, parse, reparse } from '../typst/parse';
 import { assetsKey, currentNoteDir, defaultsKey, RenderResult, RenderStyle, renderBlock, renderMath } from '../typst/render';
 import { icons } from '../icons';
@@ -256,10 +256,12 @@ function resolveLabels(text: string, nodes: Node[], preamble: string): Map<strin
   }
 
   const labels = new Map<string, RefTarget>();
+  let hi = 0; // headings and labels both come in document order
   for (const nd of nodes) {
     if (nd.type !== 'label') continue;
     const name = text.slice(nd.from + 1, nd.to - 1);
-    const heading = headings.find((h) => h.from <= nd.from && nd.from < h.to);
+    while (hi < headings.length && headings[hi].to <= nd.from) hi++;
+    const heading = hi < headings.length && headings[hi].from <= nd.from ? headings[hi] : undefined;
     let end = nd.from;
     while (end > 0 && /\s/.test(text[end - 1])) end--;
     const ref = heading?.ref ?? byEnd.get(end) ?? { pos: nd.from, text: name };
@@ -594,16 +596,32 @@ function firstNodeFrom(nodes: Node[], pos: number): number {
   return lo;
 }
 
+type Span = [number, number];
+
+/**
+ * Whether a node can become a block widget (and so change the note's height):
+ * rendered equations and code, and a running Python cell's live output.
+ */
+const mayBeBlock = (nd: Node, runs: Map<number, RunInfo>) =>
+  (nd.type === 'math' && nd.display) || (nd.type === 'code' && nd.kind === 'block') || (nd.type === 'codeblock' && runs.size > 0);
+
 /**
  * Decorations for the nodes starting in [from, to]. Callers pass ranges made
  * of whole lines that contain every node overlapping them (see `expand`), so
  * each node's decorations stay inside the range. `eqStart` is the number of
  * display equations numbered before `from`; numbered ones are added to `counted`.
+ *
+ * Only nodes starting in `shown` (sorted, around the viewport) get all their
+ * decorations. Elsewhere only what changes the note's height is built —
+ * rendered equations and blocks, cell outputs, a running cell's live output —
+ * so CodeMirror's height estimates for off-screen text, and so scrolling,
+ * stay the same. The view extends `shown` as the user scrolls.
  */
-function decorateRange(state: EditorState, an: Analysis, key: string, from: number, to: number, eqStart: number, out: Range<Decoration>[], counted: number[]) {
+function decorateRange(state: EditorState, an: Analysis, preamble: string, shown: readonly Span[], key: string, from: number, to: number, eqStart: number, out: Range<Decoration>[], counted: number[]) {
   const doc = state.doc;
-  const { text, nodes, preamble, cells, cellByFrom, outputByFrom, runByPos, enumNumbers } = an;
+  const { text, nodes, cells, cellByFrom, outputByFrom, runByPos, enumNumbers } = an;
   const sel = state.selection.ranges;
+  let si = 0; // first shown span that may contain the current node
 
   const touches = (from: number, to: number) => sel.some((r) => r.from <= to && r.to >= from);
   /** Mark decorations may not be empty (an unclosed ``` at the end, `#link("")`, `/ : d`). */
@@ -643,6 +661,9 @@ function decorateRange(state: EditorState, an: Analysis, key: string, from: numb
       }
       eachLine(o.from, o.to, (l) => out.push(line('cb-output-src').range(l.from)));
     }
+    while (si < shown.length && shown[si][1] < nd.from) si++;
+    const full = si < shown.length && shown[si][0] <= nd.from;
+    if (!full && !mayBeBlock(nd, runByPos)) continue;
     switch (nd.type) {
       case 'heading': {
         out.push(line(`cb-h cb-h${Math.min(nd.level, 6)}`).range(doc.lineAt(nd.from).from));
@@ -683,6 +704,7 @@ function decorateRange(state: EditorState, an: Analysis, key: string, from: numb
             out.push(Decoration.widget({ widget: new StreamWidget(run.id, run.stream, run.prompt), block: true, side: 2 }).range(at));
           }
         }
+        if (!full) break;
         eachLine(nd.from, nd.to, (l, first, last) => {
           let cls = 'cb-codeblock';
           if (first) cls += ' cb-codeblock-first';
@@ -711,11 +733,11 @@ function decorateRange(state: EditorState, an: Analysis, key: string, from: numb
             out.push(Decoration.replace({ widget: new MathWidget(src, true, preamble, key, true), block: true }).range(a, b));
             skipUntil = b;
           } else {
-            out.push(Decoration.replace({ widget: new MathWidget(src, nd.display, preamble, key, false) }).range(nd.from, nd.to));
+            if (full) out.push(Decoration.replace({ widget: new MathWidget(src, nd.display, preamble, key, false) }).range(nd.from, nd.to));
             skipUntil = nd.to;
           }
         } else {
-          out.push(mark('cb-math-src').range(nd.from, nd.to));
+          if (full || block) out.push(mark('cb-math-src').range(nd.from, nd.to));
           if (block) {
             // Live preview underneath while editing, like Obsidian.
             const b = doc.lineAt(nd.to).to;
@@ -820,20 +842,93 @@ interface Model {
   key: string;
   /** Positions of the display equations that were numbered, in order. */
   counted: number[];
+  /**
+   * The rules rendered snippets use. While the user types in a `#set` line
+   * this lags behind `an.preamble`, so visible equations aren't recompiled
+   * on every keystroke (see `applyPreamble`).
+   */
+  preamble: string;
+  /** Where nodes get all their decorations (sorted, merged); elsewhere only blocks. */
+  shown: Span[];
+  /** The viewport with margin, as last reported by the view; null before that. */
+  visible: Span | null;
 }
 const models = new WeakMap<DecorationSet, Model>();
 
-function buildAll(state: EditorState, an: Analysis): DecorationSet {
+/** Characters decorated around the viewport (or the cursor, before the view reports one). */
+const MARGIN = 10_000;
+/** How long typing in the note's rules must pause before rendered snippets pick them up. */
+const PREAMBLE_DELAY = 400;
+
+/** The view reports what it shows (viewport plus margin), and decorations are extended to cover it. */
+const showRange = StateEffect.define<Span>();
+/** Rendered snippets take up the note's current rules (typing in them paused). */
+const applyPreamble = StateEffect.define<null>();
+/** Tests: rebuild from scratch with these shown ranges and rules. */
+const rebuildWith = StateEffect.define<{ shown: Span[]; preamble: string }>();
+
+/** Hooks for tests: what a state's decorations were built with, and the effects that change it. */
+export const livePreviewTesting = {
+  showRange,
+  applyPreamble,
+  rebuildWith,
+  model(state: EditorState): { shown: Span[]; preamble: string; pending: boolean } {
+    const m = models.get(state.field(livePreview))!;
+    return { shown: m.shown.map((s): Span => [s[0], s[1]]), preamble: m.preamble, pending: m.preamble !== m.an.preamble };
+  },
+};
+
+function buildAll(state: EditorState, an: Analysis, preamble: string, shown: Span[], visible: Span | null): DecorationSet {
   const out: Range<Decoration>[] = [];
   const counted: number[] = [];
   const key = styleKey();
-  decorateRange(state, an, key, 0, state.doc.length, 0, out, counted);
-  const set = Decoration.set(out, true);
-  models.set(set, { an, key, counted });
-  return set;
+  decorateRange(state, an, preamble, shown, key, 0, state.doc.length, 0, out, counted);
+  return attach(Decoration.set(out, true), { an, key, counted, preamble, shown, visible });
 }
 
-type Span = [number, number];
+/** Where to decorate fully after a rebuild: what the view shows, or around the cursor. */
+function initialShown(state: EditorState, an: Analysis, visible: Span | null): Span[] {
+  const head = state.selection.main.head;
+  return expand([visible ?? [head - MARGIN, head + MARGIN]], an, state.doc);
+}
+
+/** Parts of `want` not covered by the sorted, merged `have`. */
+function uncovered(want: Span, have: readonly Span[]): Span[] {
+  const out: Span[] = [];
+  let at = want[0];
+  for (const [a, b] of have) {
+    if (b < at) continue;
+    if (a > want[1]) break;
+    if (a > at) out.push([at, a - 1]);
+    at = Math.max(at, b + 1);
+    if (at > want[1]) break;
+  }
+  if (at <= want[1]) out.push([at, want[1]]);
+  return out;
+}
+
+function mergeSpans(spans: Span[]): Span[] {
+  const sorted = [...spans].sort((a, b) => a[0] - b[0]);
+  const merged: Span[] = [];
+  for (const s of sorted) {
+    const last = merged[merged.length - 1];
+    if (last && s[0] <= last[1] + 1) last[1] = Math.max(last[1], s[1]);
+    else merged.push([s[0], s[1]]);
+  }
+  return merged;
+}
+
+/** Whether a selection range is on a line of one of the note's rules (`#set …`). */
+function inRule(state: EditorState, an: Analysis): boolean {
+  const doc = state.doc;
+  for (const nd of an.nodes) {
+    if (nd.type !== 'code' || nd.kind !== 'rule') continue;
+    const a = doc.lineAt(nd.from).from;
+    const b = doc.lineAt(nd.to).to;
+    if (state.selection.ranges.some((r) => r.from <= b && r.to >= a)) return true;
+  }
+  return false;
+}
 
 /**
  * Grow ranges until each covers whole lines and every node and Python cell
@@ -865,14 +960,7 @@ function expand(spans: Span[], an: Analysis, doc: Text): Span[] {
     }
     return [from, to];
   });
-  grown.sort((a, b) => a[0] - b[0]);
-  const merged: Span[] = [];
-  for (const s of grown) {
-    const last = merged[merged.length - 1];
-    if (last && s[0] <= last[1] + 1) last[1] = Math.max(last[1], s[1]);
-    else merged.push([s[0], s[1]]);
-  }
-  return merged;
+  return mergeSpans(grown);
 }
 
 /** The overall span of a transaction's changes, as a single edit. */
@@ -892,9 +980,9 @@ function editOf(changes: ChangeSet): Edit {
  * Update the decorations for a transaction, rebuilding only what it affects:
  * the text the parser had to rescan, the lines under the old and new
  * selection, cells whose run state changed, and nodes whose note-wide
- * context changed (list numbers, reference texts, the first cell). Anything
- * that affects the whole note (its rules, the render style, equation numbers)
- * rebuilds everything.
+ * context changed (list numbers, reference texts, the first cell), and text
+ * the view newly shows. Anything that affects the whole note (its rules once
+ * applied, the render style, equation numbers) rebuilds everything.
  */
 function updateDecorations(deco: DecorationSet, tr: Transaction, refresh: boolean): DecorationSet {
   const state = tr.state;
@@ -902,7 +990,8 @@ function updateDecorations(deco: DecorationSet, tr: Transaction, refresh: boolea
   const runsChanged = tr.startState.field(runs, false) !== state.field(runs, false);
   if (!model) {
     const text = state.doc.toString();
-    return buildAll(state, analyze(state, text, parse(text)));
+    const an = analyze(state, text, parse(text));
+    return buildAll(state, an, an.preamble, initialShown(state, an, null), null);
   }
 
   const dirty: Span[] = [];
@@ -915,8 +1004,32 @@ function updateDecorations(deco: DecorationSet, tr: Transaction, refresh: boolea
   } else if (runsChanged) {
     an = { ...an, runByPos: runsByPos(state) };
   }
+
+  const mapSpan = ([a, b]: Span): Span => [tr.changes.mapPos(a, -1), tr.changes.mapPos(b, 1)];
+  let visible = model.visible && mapSpan(model.visible);
+  let apply = false;
+  const clamp = ([a, b]: Span): Span => [Math.max(0, Math.min(a, state.doc.length)), Math.max(0, Math.min(b, state.doc.length))];
+  for (const e of tr.effects) {
+    if (e.is(rebuildWith)) return buildAll(state, an, e.value.preamble, mergeSpans(e.value.shown.map(clamp)), visible);
+    if (e.is(showRange)) visible = clamp(e.value);
+    if (e.is(applyPreamble)) apply = true;
+  }
+  // New rules apply once typing in them pauses (or right away when the edit was elsewhere).
+  let preamble = model.preamble;
+  if (an.preamble !== preamble && (apply || !inRule(state, an))) preamble = an.preamble;
+
   const key = styleKey();
-  if (refresh || key !== model.key || an.preamble !== model.an.preamble) return buildAll(state, an);
+  if (refresh || key !== model.key || preamble !== model.preamble) return buildAll(state, an, preamble, initialShown(state, an, visible), visible);
+
+  let shown = tr.docChanged ? model.shown.map(mapSpan) : model.shown;
+  if (visible !== model.visible && visible) {
+    const missing = uncovered(visible, shown);
+    if (missing.length) {
+      const grown = expand(missing, an, state.doc);
+      shown = mergeSpans([...shown, ...grown]);
+      dirty.push(...grown);
+    }
+  }
 
   const map = (pos: number) => tr.changes.mapPos(pos, 1);
   for (const r of tr.startState.selection.ranges) dirty.push([map(r.from), map(r.to)]);
@@ -945,7 +1058,10 @@ function updateDecorations(deco: DecorationSet, tr: Transaction, refresh: boolea
       if (newFirst) dirty.push([newFirst.from, newFirst.from]);
     }
   }
-  if (!dirty.length) return tr.docChanged ? attach(deco.map(tr.changes), { ...model, an }) : deco;
+  if (!dirty.length) {
+    if (!tr.docChanged && an === model.an && preamble === model.preamble && shown === model.shown && visible === model.visible) return deco;
+    return attach(deco.map(tr.changes), { ...model, an, preamble, shown, visible });
+  }
 
   const spans = expand(dirty, an, state.doc);
   const inSpans = (from: number, to: number) => spans.some(([a, b]) => from <= b && to >= a);
@@ -957,11 +1073,11 @@ function updateDecorations(deco: DecorationSet, tr: Transaction, refresh: boolea
     // Numbered equations before this span keep their numbers.
     while (k < oldCounted.length && oldCounted[k] < a) counted.push(oldCounted[k++]);
     const before = counted.length;
-    decorateRange(state, an, key, a, b, before, add, counted);
+    decorateRange(state, an, preamble, shown, key, a, b, before, add, counted);
     let old = 0;
     while (k < oldCounted.length && oldCounted[k] <= b) (k++, old++);
     // A numbered equation appeared or went away: every later number changes.
-    if (counted.length - before !== old) return buildAll(state, an);
+    if (counted.length - before !== old) return buildAll(state, an, preamble, shown, visible);
   }
   while (k < oldCounted.length) counted.push(oldCounted[k++]);
 
@@ -972,7 +1088,7 @@ function updateDecorations(deco: DecorationSet, tr: Transaction, refresh: boolea
     add,
     sort: true,
   });
-  return attach(next, { an, key, counted });
+  return attach(next, { an, key, counted, preamble, shown, visible });
 }
 
 function attach(set: DecorationSet, model: Model): DecorationSet {
@@ -980,23 +1096,73 @@ function attach(set: DecorationSet, model: Model): DecorationSet {
   return set;
 }
 
-export const livePreview = StateField.define<DecorationSet>({
+/**
+ * Tells the field what the view shows, so text scrolled into view gets
+ * decorated, and applies new rules once typing in them pauses. Effects are
+ * dispatched from a microtask (views can't dispatch during an update), which
+ * still runs before the browser paints.
+ */
+const previewView = ViewPlugin.fromClass(
+  class {
+    queued = false;
+    destroyed = false;
+    timer: ReturnType<typeof setTimeout> | undefined;
+    constructor(readonly view: EditorView) {
+      this.check();
+    }
+    update(u: ViewUpdate) {
+      this.check();
+      const model = models.get(u.state.field(livePreview));
+      if (u.docChanged && model && model.preamble !== model.an.preamble) {
+        clearTimeout(this.timer);
+        this.timer = setTimeout(() => {
+          const m = models.get(this.view.state.field(livePreview));
+          if (!this.destroyed && m && m.preamble !== m.an.preamble) this.view.dispatch({ effects: applyPreamble.of(null) });
+        }, PREAMBLE_DELAY);
+      }
+    }
+    /** Whether the viewport has text that isn't decorated yet. */
+    private missing(): Span | null {
+      const model = models.get(this.view.state.field(livePreview));
+      const { from, to } = this.view.viewport;
+      if (!model || !uncovered([from, to], model.shown).length) return null;
+      return [Math.max(0, from - MARGIN), Math.min(this.view.state.doc.length, to + MARGIN)];
+    }
+    private check() {
+      if (this.queued || !this.missing()) return;
+      this.queued = true;
+      queueMicrotask(() => {
+        this.queued = false;
+        const want = this.destroyed ? null : this.missing();
+        if (want) this.view.dispatch({ effects: showRange.of(want) });
+      });
+    }
+    destroy() {
+      this.destroyed = true;
+      clearTimeout(this.timer);
+    }
+  },
+);
+
+export const livePreview: StateField<DecorationSet> = StateField.define<DecorationSet>({
   create(state) {
     const text = state.doc.toString();
-    return buildAll(state, analyze(state, text, parse(text)));
+    const an = analyze(state, text, parse(text));
+    return buildAll(state, an, an.preamble, initialShown(state, an, null), null);
   },
   update(deco, tr) {
     let refresh = false;
+    let ours = false;
     for (const e of tr.effects) {
       if (e.is(refreshRender)) {
         currentStyle = e.value;
         refresh = true;
-      }
+      } else if (e.is(showRange) || e.is(applyPreamble) || e.is(rebuildWith)) ours = true;
     }
-    if (!refresh && !tr.docChanged && !tr.selection && tr.startState.field(runs, false) === tr.state.field(runs, false)) return deco;
+    if (!refresh && !ours && !tr.docChanged && !tr.selection && tr.startState.field(runs, false) === tr.state.field(runs, false)) return deco;
     return updateDecorations(deco, tr, refresh);
   },
-  provide: (f) => EditorView.decorations.from(f),
+  provide: (f) => [EditorView.decorations.from(f), previewView],
 });
 
 /** Cmd/Ctrl-click opens links. */
