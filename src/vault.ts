@@ -12,6 +12,8 @@ export interface Vault {
   readonly root: string;
   readonly name: string;
   list(): Promise<string[]>;
+  /** Notes plus every visible subfolder (so empty folders can be shown too). */
+  scan(): Promise<{ files: string[]; folders: string[] }>;
   read(path: string): Promise<string>;
   write(path: string, content: string): Promise<void>;
   /** Any file in the vault's folder (images and other attachments). */
@@ -22,6 +24,9 @@ export interface Vault {
   abs(path: string): string;
   remove(path: string): Promise<void>;
   rename(from: string, to: string): Promise<void>;
+  mkdir(path: string): Promise<void>;
+  /** Delete a folder and everything in it. */
+  removeDir(path: string): Promise<void>;
 }
 
 const sep = (p: string) => (p.includes('\\') && !p.includes('/') ? '\\' : '/');
@@ -52,19 +57,26 @@ export class FolderVault implements Vault {
   }
 
   async list() {
-    const out: string[] = [];
+    return (await this.scan()).files;
+  }
+  async scan() {
+    const files: string[] = [];
+    const folders: string[] = [];
     const walk = async (rel: string) => {
       const entries = await readDir(rel ? this.abs(rel) : this.root);
       await Promise.all(
         entries.map(async (e) => {
           if (e.name.startsWith('.') || e.name === 'node_modules') return;
-          if (e.isDirectory) await walk(`${rel}${e.name}/`);
-          else if (e.isFile && e.name.endsWith('.typ')) out.push(rel + e.name);
+          if (e.isDirectory) {
+            folders.push(rel + e.name);
+            await walk(`${rel}${e.name}/`);
+          } else if (e.isFile && e.name.endsWith('.typ')) files.push(rel + e.name);
         }),
       );
     };
     await walk('');
-    return out.sort((a, b) => a.localeCompare(b));
+    const byName = (a: string, b: string) => a.localeCompare(b);
+    return { files: files.sort(byName), folders: folders.sort(byName) };
   }
   read(path: string) {
     return readTextFile(this.abs(path));
@@ -94,6 +106,13 @@ export class FolderVault implements Vault {
     await this.ensureParent(to);
     await rename(this.abs(from), this.abs(to));
   }
+  mkdir(path: string) {
+    return mkdir(this.abs(path), { recursive: true });
+  }
+  removeDir(path: string) {
+    if (!path) throw new Error('Refusing to delete the whole folder');
+    return remove(this.abs(path), { recursive: true });
+  }
 }
 
 /** One file opened on its own. Only that file is visible and writable. */
@@ -113,6 +132,9 @@ export class FileVault implements Vault {
   }
   async list() {
     return [this.file];
+  }
+  async scan() {
+    return { files: [this.file], folders: [] };
   }
   async read(path: string) {
     this.check(path);
@@ -141,6 +163,12 @@ export class FileVault implements Vault {
   }
   async rename(): Promise<void> {
     throw new Error('Open the folder to rename notes.');
+  }
+  async mkdir(): Promise<void> {
+    throw new Error('Open the folder to add folders to it.');
+  }
+  async removeDir(): Promise<void> {
+    throw new Error('Open the folder to delete folders.');
   }
 }
 

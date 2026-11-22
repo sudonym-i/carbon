@@ -5,7 +5,7 @@ import { editorExtensions } from '../editor/setup';
 import { imagePaste } from './images';
 import { invalidateAsset, setAssetLoader, setNoteDir } from '../typst/render';
 import { FileVault, Vault } from '../vault';
-import { activeTab, current, dirOf, displayName, editorState, files, requireVault, saveStatus, store, Tab, tabs, vault, vaultKey, view } from './state';
+import { activeTab, current, dirOf, displayName, editorState, files, folders, requireVault, saveStatus, store, Tab, tabs, vault, vaultKey, view } from './state';
 import { confirmDialog, toast } from './ui';
 
 const states = new Map<string, EditorState>(); // keeps undo history & cursor per note
@@ -52,7 +52,9 @@ async function flushSave() {
 
 async function refreshFiles() {
   const v = vault.get();
-  files.set(v ? await v.list() : []);
+  const scan = v ? await v.scan() : { files: [], folders: [] };
+  files.set(scan.files);
+  folders.set(scan.folders);
 }
 
 /** Notes can only be created, renamed or deleted in a folder. */
@@ -276,9 +278,81 @@ export async function renameCurrent(name: string): Promise<string> {
   return name;
 }
 
-export async function deleteCurrent() {
-  const path = current.get();
-  if (!path || needsFolder('delete notes')) return;
+/**
+ * A name typed for a new note or folder, cleaned for the file system, or null
+ * if nothing usable is left. Leading dots are refused: hidden entries are not
+ * listed, so the new item would seem to vanish.
+ */
+function cleanName(name: string): string | null {
+  name = name.trim().replace(/[\\/:*?"<>|]/g, '').trim();
+  return name && !name.startsWith('.') ? name : null;
+}
+
+/** Create a note in `dir` (`''` or `sub/`) and open it. Returns its path, or '' if nothing was created. */
+export async function createNoteIn(dir: string, name: string): Promise<string> {
+  if (!vault.get() || needsFolder('create notes')) return '';
+  const clean = cleanName(name.replace(/\.typ$/i, ''));
+  if (!clean) {
+    toast('Use a name that does not start with a dot.', { kind: 'error', title: 'Could not create note' });
+    return '';
+  }
+  const path = `${dir}${clean}.typ`;
+  const v = requireVault();
+  if (files.get().includes(path) || (await v.exists(path))) {
+    toast(`Something named “${clean}.typ” already exists here.`, { kind: 'error', title: 'Could not create note' });
+    return '';
+  }
+  try {
+    await write(path, `= ${clean}\n\n`);
+  } catch (e) {
+    toast(String((e as Error).message ?? e), { kind: 'error', title: 'Could not create note' });
+    return '';
+  }
+  await refreshFiles();
+  // Like ⌘N: a new note gets its own tab, unless the current tab is empty.
+  if (current.get()) await newTab();
+  await openNote(path);
+  return path;
+}
+
+/** Create a subfolder of `dir` (`''` or `sub/`). Returns its path (`sub/new`), or '' if nothing was created. */
+export async function createFolder(dir: string, name: string): Promise<string> {
+  if (!vault.get() || needsFolder('create folders')) return '';
+  const clean = cleanName(name);
+  if (!clean) {
+    toast('Use a name that does not start with a dot.', { kind: 'error', title: 'Could not create folder' });
+    return '';
+  }
+  const path = dir + clean;
+  const v = requireVault();
+  if (folders.get().includes(path) || (await v.exists(path))) {
+    toast(`Something named “${clean}” already exists here.`, { kind: 'error', title: 'Could not create folder' });
+    return '';
+  }
+  try {
+    await v.mkdir(path);
+  } catch (e) {
+    toast(String((e as Error).message ?? e), { kind: 'error', title: 'Could not create folder' });
+    return '';
+  }
+  await refreshFiles();
+  return path;
+}
+
+/** Forget an open note that is gone from disk (state, template choice, tabs). */
+async function forget(path: string) {
+  if (pendingSave?.path === path) {
+    pendingSave = null;
+    clearTimeout(saveTimer);
+  }
+  store.remove(vaultKey(`template:${path}`));
+  states.delete(path);
+  known.delete(path);
+  for (const t of tabs.get().filter((t) => t.path === path)) await closeTab(t.id);
+}
+
+export async function deleteNote(path: string) {
+  if (!vault.get() || needsFolder('delete notes')) return;
   const ok = await confirmDialog({
     title: `Delete “${displayName(path)}”?`,
     body: 'This note will be deleted from the folder on disk. This cannot be undone.',
@@ -286,20 +360,54 @@ export async function deleteCurrent() {
     danger: true,
   });
   if (!ok) return focusEditor();
-  pendingSave = null;
-  clearTimeout(saveTimer);
+  if (pendingSave?.path === path) {
+    pendingSave = null;
+    clearTimeout(saveTimer);
+  }
   try {
     await requireVault().remove(path);
   } catch (e) {
     toast(String((e as Error).message ?? e), { kind: 'error', title: 'Could not delete' });
     return;
   }
-  store.remove(vaultKey(`template:${path}`));
-  states.delete(path);
-  known.delete(path);
   await refreshFiles();
-  const tab = tabs.get().find((t) => t.path === path);
-  if (tab) await closeTab(tab.id);
+  await forget(path);
+}
+
+export async function deleteCurrent() {
+  const path = current.get();
+  if (path) await deleteNote(path);
+}
+
+/** Delete a folder (`sub` or `sub/deeper`) with everything in it, after asking. */
+export async function deleteFolder(dir: string) {
+  if (!dir || !vault.get() || needsFolder('delete folders')) return;
+  const prefix = `${dir}/`;
+  const notes = files.get().filter((p) => p.startsWith(prefix));
+  const name = dir.split('/').pop()!;
+  const ok = await confirmDialog({
+    title: `Delete “${name}”?`,
+    body:
+      (notes.length ? `This folder and the ${notes.length === 1 ? 'note' : `${notes.length} notes`} in it` : 'This folder and everything in it') +
+      ' will be deleted from disk. This cannot be undone.',
+    confirmLabel: 'Delete folder',
+    danger: true,
+  });
+  if (!ok) return focusEditor();
+  // Don't let a pending autosave recreate a note inside the folder.
+  if (pendingSave?.path.startsWith(prefix)) {
+    pendingSave = null;
+    clearTimeout(saveTimer);
+  }
+  try {
+    await requireVault().removeDir(dir);
+  } catch (e) {
+    toast(String((e as Error).message ?? e), { kind: 'error', title: 'Could not delete' });
+    return;
+  }
+  await refreshFiles();
+  const open = new Set([...notes, ...states.keys(), ...tabs.get().map((t) => t.path)].filter((p): p is string => !!p?.startsWith(prefix)));
+  for (const p of open) await forget(p);
 }
 
 // ---------------------------------------------------------------- watching
@@ -385,10 +493,12 @@ export async function loadVault(v: Vault | null) {
   editorState.set(null);
   tabs.set([]);
   // Read the folder before switching, so a missing folder leaves things as they were.
-  const list = v ? await v.list() : [];
+  const scan = v ? await v.scan() : { files: [], folders: [] };
+  const list = scan.files;
   vault.set(v);
   setAssetLoader(v ? (p) => v.readBytes(p) : null);
   files.set(list);
+  folders.set(scan.folders);
   if (!v) return;
   startWatching(v);
   if (v instanceof FileVault) return openNote(v.file);

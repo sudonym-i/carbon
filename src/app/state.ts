@@ -66,6 +66,8 @@ export function requireVault(): Vault {
 /** Store key scoped to the open vault (tabs and last note are per folder). */
 export const vaultKey = (k: string) => `${k}:${vault.get()?.root ?? ''}`;
 export const files = signal<string[]>([]);
+/** Subfolders of the open folder (`a`, `a/b`), including ones without notes. */
+export const folders = signal<string[]>([]);
 export const current = signal<string | null>(null);
 /** Open tabs; `path` is null for an empty "New tab". */
 export interface Tab {
