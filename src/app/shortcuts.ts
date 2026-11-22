@@ -8,6 +8,7 @@ import { openExportDialog, showPages, toggleReading } from './reading';
 import { openSettings } from './settings';
 import { toggleSidebar } from './sidebar';
 import { vault } from './state';
+import { resetZoom, zoomIn, zoomOut } from './textSize';
 import { theme, toggleTheme } from './theme';
 import { openFile, openFolder } from './vaults';
 
@@ -63,7 +64,12 @@ export function initShortcuts() {
       const mod = e.metaKey || e.ctrlKey;
       if (!mod || e.altKey) return;
       const k = e.key.toLowerCase();
-      if (k === 'o' && e.shiftKey) openFolder();
+      // Text size: one zoom for the editor and the page preview.
+      // e.code catches layouts where + / - / 0 need other modifiers.
+      if (k === '=' || k === '+' || e.code === 'Equal' || e.code === 'NumpadAdd') zoomIn();
+      else if (k === '-' || k === '_' || e.code === 'Minus' || e.code === 'NumpadSubtract') zoomOut();
+      else if ((k === '0' || e.code === 'Digit0' || e.code === 'Numpad0') && !e.shiftKey) resetZoom();
+      else if (k === 'o' && e.shiftKey) openFolder();
       else if (!vault.get()) {
         // Start screen: only opening things and the palette make sense.
         if (k === 'o') openFile();

@@ -109,7 +109,7 @@ export const sections: Section[] = [
     group: 'Layout',
     fields: [
       { key: 'font', label: 'Font', type: 'font', placeholder: 'Libertinus Serif, New Computer Modern', hint: 'Comma-separated fallbacks', suggest: ['Libertinus Serif', 'New Computer Modern', 'DejaVu Sans Mono'], group: 'Font' },
-      { key: 'size', label: 'Size', type: 'length', placeholder: '11pt', exportOnly: true, group: 'Font' },
+      { key: 'size', label: 'Size', type: 'length', placeholder: '11pt', hint: 'Also scales the editor text', exportOnly: true, group: 'Font' },
       { key: 'fill', label: 'Color', type: 'color', exportOnly: true, group: 'Font' },
       {
         key: 'weight',

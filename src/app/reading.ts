@@ -161,8 +161,9 @@ async function renderReading() {
   const { defs, pages } = splitPages(res.svg);
   pageCount.textContent = `${pages.length} ${pages.length === 1 ? 'page' : 'pages'}`;
   const sheets = pages.map(({ el, width }, i) =>
-    // 1pt = 4/3 CSS px: pages show at their real size, scaled down to fit.
-    h('div', { class: 'paper', style: `width: min(100%, ${Math.round((width * 4) / 3)}px)`, 'aria-label': `Page ${i + 1}` }, el, h('span', { class: 'paper-num' }, String(i + 1))),
+    // 1pt = 4/3 CSS px: pages show at their real size, scaled down to fit,
+    // then by the ⌘+/⌘- zoom shared with the editor.
+    h('div', { class: 'paper', style: `width: calc(min(100%, ${Math.round((width * 4) / 3)}px) * var(--doc-zoom, 1))`, 'aria-label': `Page ${i + 1}` }, el, h('span', { class: 'paper-num' }, String(i + 1))),
   );
   body.replaceChildren(defs as unknown as Node, h('div', { class: 'paper-stack' }, ...sheets));
 }

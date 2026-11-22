@@ -11,6 +11,7 @@ import { h, icon } from './dom';
 import { focusEditor } from './notes';
 import { refreshStyle } from './reading';
 import { signal, store, vault } from './state';
+import { setDocSize } from './textSize';
 import { toast } from './ui';
 import { pythonPane } from './pythonSettings';
 
@@ -55,6 +56,7 @@ function save(s: TypstSettings) {
 
 function apply(s: TypstSettings) {
   setDefaults({ preview: toPreamble(s, 'preview'), export: toPreamble(s, 'export') });
+  setDocSize(s.values['text.size']);
   refreshStyle();
 }
 

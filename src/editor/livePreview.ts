@@ -9,7 +9,7 @@
  */
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { EditorState, Range, StateEffect, StateField, Text } from '@codemirror/state';
-import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetType } from '@codemirror/view';
+import { Decoration, DecorationSet, EditorView, WidgetType } from '@codemirror/view';
 import { collectPreamble, Node, parse } from '../typst/parse';
 import { assetsKey, defaultsKey, RenderResult, RenderStyle, renderBlock, renderMath } from '../typst/render';
 import { icons } from '../icons';
@@ -140,6 +140,97 @@ class BlockWidget extends WidgetType {
   }
 }
 
+/** A resolved `@label` reference: "Section 2.1", "Figure 3"… ⌘-click jumps to the target. */
+class RefWidget extends WidgetType {
+  constructor(
+    readonly label: string,
+    readonly text: string,
+    readonly target: number | null,
+  ) {
+    super();
+  }
+  eq(o: RefWidget) {
+    return o.label === this.label && o.text === this.text && o.target === this.target;
+  }
+  toDOM(view: EditorView) {
+    const el = document.createElement('span');
+    el.className = this.target === null ? 'tm-ref tm-ref-missing' : 'tm-ref-link';
+    el.textContent = this.text;
+    el.title = this.target === null ? `No label <${this.label}> in this note` : `@${this.label} · ⌘-click to jump`;
+    el.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      if ((e.metaKey || e.ctrlKey) && this.target !== null) {
+        const anchor = Math.min(view.state.doc.length, this.target);
+        view.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'start', yMargin: 60 }) });
+      } else {
+        view.dispatch({ selection: { anchor: Math.min(view.state.doc.length, view.posAtDOM(el) + 1) } });
+      }
+      view.focus();
+    });
+    return el;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+type RefTarget = { pos: number; text: string };
+
+/**
+ * Where each `<label>` in the note points, and how Typst would print a
+ * reference to it: numbered headings, figures (by kind) and equations.
+ * An approximation of Typst's own counters, good for the common cases.
+ */
+function resolveLabels(text: string, nodes: Node[], preamble: string): Map<string, RefTarget> {
+  const numbered = (target: string) => {
+    const m = new RegExp(`#set\\s+${target.replace('.', '\\.')}\\s*\\(([^)]*)\\)`).exec(preamble);
+    return !!m && /numbering\s*:/.test(m[1]) && !/numbering\s*:\s*none\b/.test(m[1]);
+  };
+  const headingNumbers = numbered('heading');
+  const equationNumbers = numbered('math.equation');
+
+  // What each node ending right before a label would print as.
+  const byEnd = new Map<number, RefTarget>();
+  const headings: { from: number; to: number; ref: RefTarget }[] = [];
+  const counts: number[] = [];
+  const figureCounts = new Map<string, number>();
+  let equations = 0;
+  for (const nd of nodes) {
+    if (nd.type === 'heading') {
+      counts.length = nd.level;
+      for (let i = 0; i < nd.level; i++) counts[i] ??= 0;
+      counts[nd.level - 1]++;
+      const title = text.slice(nd.markTo, nd.to).replace(/<[^>]+>\s*$/, '').trim();
+      headings.push({ from: nd.from, to: nd.to, ref: { pos: nd.from, text: headingNumbers ? `Section ${counts.join('.')}` : title } });
+    } else if (nd.type === 'math' && nd.display) {
+      equations++;
+      byEnd.set(nd.to, { pos: nd.from, text: equationNumbers ? `Equation (${equations})` : 'Equation' });
+    } else if (nd.type === 'code' && /^#figure\b/.test(text.slice(nd.from, nd.from + 8))) {
+      const src = text.slice(nd.from, nd.to);
+      const kind = /^#figure\(\s*table\b/.test(src) || (/\btable\(/.test(src) && !/\bimage\(/.test(src)) ? 'Table' : /^#figure\(\s*(raw\b|```)/.test(src) ? 'Listing' : 'Figure';
+      const n = (figureCounts.get(kind) ?? 0) + 1;
+      figureCounts.set(kind, n);
+      byEnd.set(nd.to, { pos: nd.from, text: `${kind} ${n}` });
+    }
+  }
+
+  const labels = new Map<string, RefTarget>();
+  for (const nd of nodes) {
+    if (nd.type !== 'label') continue;
+    const name = text.slice(nd.from + 1, nd.to - 1);
+    const heading = headings.find((h) => h.from <= nd.from && nd.from < h.to);
+    let end = nd.from;
+    while (end > 0 && /\s/.test(text[end - 1])) end--;
+    const ref = heading?.ref ?? byEnd.get(end) ?? { pos: nd.from, text: name };
+    if (!labels.has(name)) labels.set(name, ref);
+  }
+  return labels;
+}
+
+/** `#link("url")` or `#link("url")[body]`. */
+const LINK_RE = /^#link\(\s*"((?:[^"\\\n]|\\.)*)"\s*\)(?:\[([\s\S]*)\])?$/;
+
 class BulletWidget extends WidgetType {
   eq() {
     return true;
@@ -257,52 +348,6 @@ function runAllButton(view: EditorView): HTMLButtonElement {
   });
   return btn;
 }
-
-/**
- * A copy of the first cell's "Run all" button pinned to the top of the editor
- * once that cell has scrolled out of view.
- */
-export const stickyRunAll = ViewPlugin.fromClass(
-  class {
-    el: HTMLElement;
-    firstCell: number | null = null;
-    onScroll = () => this.place();
-    constructor(readonly view: EditorView) {
-      this.el = document.createElement('div');
-      this.el.className = 'tm-run-all-sticky';
-      this.el.append(runAllButton(view));
-      view.dom.append(this.el);
-      view.scrollDOM.addEventListener('scroll', this.onScroll, { passive: true });
-      this.findFirst();
-      this.place();
-    }
-    findFirst() {
-      this.firstCell = findCells(this.view.state.doc.toString())[0]?.from ?? null;
-    }
-    update(u: ViewUpdate) {
-      if (u.docChanged) this.findFirst();
-      if (u.docChanged || u.geometryChanged || u.viewportChanged) this.place();
-    }
-    place() {
-      const { view, el } = this;
-      let show = false;
-      if (this.firstCell !== null) {
-        // The first cell's top line, relative to the scroller's visible top.
-        const top = view.lineBlockAt(this.firstCell).top + view.documentTop - view.scrollDOM.getBoundingClientRect().top;
-        show = top < 0;
-        // Line up with the code blocks' right edge.
-        const content = view.contentDOM.getBoundingClientRect();
-        const pad = parseFloat(getComputedStyle(view.contentDOM).paddingRight) || 0;
-        el.style.right = `${view.dom.getBoundingClientRect().right - content.right + pad}px`;
-      }
-      el.classList.toggle('tm-run-all-sticky-shown', show);
-    }
-    destroy() {
-      this.view.scrollDOM.removeEventListener('scroll', this.onScroll);
-      this.el.remove();
-    }
-  },
-);
 
 /** A cell's generated output region, rendered. */
 class OutputWidget extends WidgetType {
@@ -442,6 +487,7 @@ function build(state: EditorState): DecorationSet {
 
   // Rules (#set, #show, #let, #import) apply to every rendered snippet.
   const preamble = collectPreamble(text, nodes);
+  let labels: Map<string, RefTarget> | null = null;
 
   // Python cells, their output regions and their running state.
   const cells = findCells(text, nodes);
@@ -593,7 +639,26 @@ function build(state: EditorState): DecorationSet {
           eachLine(nd.from, nd.to, (l) => out.push(line('tm-rule-line').range(l.from)));
           out.push(mark('tm-code tm-rule').range(nd.from, nd.to));
         } else {
-          out.push(mark('tm-code').range(nd.from, nd.to));
+          const link = LINK_RE.exec(text.slice(nd.from, nd.to));
+          if (link && !touches(nd.from, nd.to)) {
+            // Show only the link text (or the URL), like the rendered page.
+            const href = link[1].replace(/\\(.)/g, '$1');
+            const linkMark = Decoration.mark({ class: 'tm-link', attributes: { 'data-href': href, title: `${href} · ⌘-click to open` } });
+            if (link[2] !== undefined && link[2].trim() !== '') {
+              const bodyFrom = nd.to - 1 - link[2].length;
+              out.push(hide.range(nd.from, bodyFrom));
+              out.push(linkMark.range(bodyFrom, nd.to - 1));
+              out.push(hide.range(nd.to - 1, nd.to));
+            } else {
+              const urlFrom = text.indexOf('"', nd.from) + 1;
+              const urlTo = urlFrom + link[1].length;
+              out.push(hide.range(nd.from, urlFrom));
+              out.push(linkMark.range(urlFrom, urlTo));
+              out.push(hide.range(urlTo, nd.to));
+            }
+          } else {
+            out.push(mark('tm-code').range(nd.from, nd.to));
+          }
         }
         break;
       }
@@ -606,9 +671,17 @@ function build(state: EditorState): DecorationSet {
       case 'label':
         out.push(mark('tm-label').range(nd.from, nd.to));
         break;
-      case 'ref':
-        out.push(mark('tm-ref').range(nd.from, nd.to));
+      case 'ref': {
+        if (touches(nd.from, nd.to)) {
+          out.push(mark('tm-ref').range(nd.from, nd.to));
+          break;
+        }
+        labels ??= resolveLabels(text, nodes, preamble);
+        const name = text.slice(nd.from + 1, nd.to);
+        const target = labels.get(name);
+        out.push(Decoration.replace({ widget: new RefWidget(name, target?.text ?? `@${name}`, target?.pos ?? null) }).range(nd.from, nd.to));
         break;
+      }
       case 'list': {
         const l = doc.lineAt(nd.from);
         const indent = nd.from - l.from;

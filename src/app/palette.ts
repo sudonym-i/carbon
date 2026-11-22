@@ -9,6 +9,7 @@ import { openExportDialog, openTemplatePicker, toggleReading } from './reading';
 import { openSettings } from './settings';
 import { showTab, toggleSidebar } from './sidebar';
 import { displayName, files, reading, vault, view } from './state';
+import { resetZoom, zoomIn, zoomOut } from './textSize';
 import { toggleTheme } from './theme';
 import { toast } from './ui';
 import { clearOutputs, interrupt, restartKernel } from '../python/run';
@@ -39,6 +40,9 @@ const staticCommands: Item[] = [
   { group: 'View', label: 'Toggle light / dark theme', icon: icons.contrast, run: toggleTheme },
   { group: 'View', label: 'Toggle sidebar', icon: icons.sidebar, keys: '⌘S', run: toggleSidebar },
   { group: 'View', label: 'Show outline', icon: icons.outline, run: () => showTab('outline') },
+  { group: 'View', label: 'Zoom in', icon: icons.plus, keys: '⌘+', run: zoomIn },
+  { group: 'View', label: 'Zoom out', icon: icons.search, keys: '⌘−', run: zoomOut },
+  { group: 'View', label: 'Actual size', icon: icons.reset, keys: '⌘0', run: resetZoom },
   { group: 'Folder', label: 'Open folder…', icon: icons.folderOpen, keys: '⌘⇧O', run: openFolder },
   { group: 'Folder', label: 'Open file…', icon: icons.file, run: openFile },
   { group: 'Folder', label: 'Reveal in Finder', icon: icons.folder, run: revealInFinder },

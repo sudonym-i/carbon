@@ -11,7 +11,8 @@
 }
 .app .cm-editor .cm-scroller {
   font-family: var(--font-text);
-  font-size: 18px;
+  /* Follows the document text size and ⌘+/⌘- zoom (see app/textSize.ts). */
+  font-size: var(--editor-font-size, 18px);
   line-height: 1.65;
   color: var(--text-body);
   overflow-y: auto;
@@ -35,9 +36,6 @@
 .cm-focused .cm-selectionBackground,
 .cm-content ::selection {
   background: var(--selection) !important;
-}
-.app .cm-editor {
-  position: relative;
 }
 /* Above the content, so opaque code block backgrounds don't hide it. */
 .app .cm-editor .cm-selectionLayer {
@@ -198,6 +196,16 @@
 }
 .tm-link:hover {
   text-decoration-color: var(--link);
+}
+.tm-ref-link {
+  color: var(--link);
+  text-decoration: underline dotted;
+  text-decoration-color: color-mix(in srgb, var(--link) 50%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.tm-ref-missing {
+  text-decoration: underline wavy color-mix(in srgb, var(--danger, #e5484d) 70%, transparent);
 }
 .tm-label,
 .tm-ref {
@@ -360,7 +368,7 @@
     padding: 20px 0 40vh;
   }
   .app .cm-editor .cm-scroller {
-    font-size: 17px;
+    font-size: calc(var(--editor-font-size, 18px) * 17 / 18);
   }
 }
 
@@ -429,32 +437,6 @@
   height: 11px;
   fill: currentColor;
   stroke: none;
-}
-.tm-run-all-sticky {
-  position: absolute;
-  top: 10px;
-  z-index: 5;
-  font-family: var(--font-mono);
-  font-size: 15px;
-  opacity: 0;
-  transform: translateY(-4px);
-  pointer-events: none;
-  transition:
-    opacity var(--dur-fast) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out);
-}
-.tm-run-all-sticky-shown {
-  opacity: 1;
-  transform: none;
-  pointer-events: auto;
-}
-.tm-run-all-sticky .tm-run-all {
-  margin: 0;
-  background: var(--bg-subtle);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
-}
-.tm-run-all-sticky .tm-run-all:hover {
-  background: var(--accent-soft);
 }
 .tm-cell-run svg {
   width: 12px;
