@@ -7,7 +7,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { readRenderStyle } from '../editor/livePreview';
 import { icons } from '../icons';
 import { cachedPackages } from '../typst/packages';
-import { categories, docUrl, entryByName, RefEntry, reference, searchReference, searchSymbols, Sym, symbolGroups, symbols } from '../typst/reference';
+import { docUrl, entryByName, RefEntry, reference, searchReference, searchSymbols, Sym, symbolGroups, symbols } from '../typst/reference';
 import { renderBlock, RenderStyle } from '../typst/render';
 import { $, h, icon } from './dom';
 import { signal, view } from './state';
@@ -128,7 +128,6 @@ function refreshOffline() {
 // ---------------------------------------------------------------- reference
 
 let query = '';
-let category: string | null = null;
 let openEntry: RefEntry | null = null;
 let results: RefEntry[] = reference;
 let cursor = 0;
@@ -165,11 +164,10 @@ function jumpTo(name: string) {
   const e = entryByName(name);
   if (!e) return;
   query = '';
-  category = e.category;
   openEntry = e;
   const input = $<HTMLInputElement>('#lk-search');
   if (input) input.value = '';
-  renderChips();
+  cursor = Math.max(0, reference.indexOf(e));
   renderResults();
 }
 
@@ -217,31 +215,19 @@ function symbolStrip(list: Sym[]): HTMLElement {
 function renderResults() {
   const list = $('#lk-results');
   if (!list) return;
-  const searched = query.trim() ? searchReference(query) : reference;
-  results = category ? searched.filter((e) => e.category === category) : searched;
+  results = query.trim() ? searchReference(query) : reference;
   cursor = Math.min(cursor, Math.max(0, results.length - 1));
   const rows: HTMLElement[] = [];
-  const syms = query.trim() && !category ? searchSymbols(query, 12) : [];
+  const syms = query.trim() ? searchSymbols(query, 12) : [];
   if (syms.length) rows.push(symbolStrip(syms));
   if (!results.length) {
-    rows.push(
-      h(
-        'div',
-        { class: 'lk-empty' },
-        h('p', {}, `Nothing in ${category ?? 'the reference'} matches “${query}”.`),
-        category ? h('button', { type: 'button', class: 'btn btn-sm', onclick: () => setCategory(null) }, 'Search everything') : null,
-      ),
-    );
+    rows.push(h('div', { class: 'lk-empty' }, h('p', {}, `Nothing in the reference matches “${query}”.`)));
     list.replaceChildren(...rows);
     return;
   }
-  if (category && !query.trim()) {
-    const blurb = categories.find((c) => c.id === category)?.blurb;
-    if (blurb) rows.push(h('p', { class: 'lk-blurb' }, blurb));
-  }
   let group = '';
   results.forEach((e, i) => {
-    if (!query.trim() && !category && e.category !== group) {
+    if (!query.trim() && e.category !== group) {
       group = e.category;
       rows.push(h('div', { class: 'lk-group', role: 'presentation' }, group));
     }
@@ -260,7 +246,7 @@ function renderResults() {
         },
       },
       h('span', { class: 'lk-name' + (e.kind === 'recipe' ? ' prose' : '') }, e.name),
-      h('span', { class: 'lk-cat' }, query.trim() ? (category ? kindLabel[e.kind] : e.category) : kindLabel[e.kind]),
+      h('span', { class: 'lk-cat' }, query.trim() ? e.category : kindLabel[e.kind]),
       icon(icons.chevron, 'ic lk-chev'),
     );
     rows.push(h('div', { class: 'lk-entry' }, row, isOpen ? entryDetail(e) : null));
@@ -269,26 +255,6 @@ function renderResults() {
   const sel = list.querySelector(`#lk-item-${cursor}`);
   if (openEntry && sel) sel.scrollIntoView({ block: 'start' });
   else sel?.scrollIntoView({ block: 'nearest' });
-}
-
-function setCategory(c: string | null) {
-  category = c;
-  cursor = 0;
-  openEntry = null;
-  renderChips();
-  renderResults();
-  $('#lk-results')?.scrollTo({ top: 0 });
-}
-
-function renderChips() {
-  const bar = $('#lk-chips');
-  if (!bar) return;
-  const counts = new Map<string, number>();
-  for (const e of reference) counts.set(e.category, (counts.get(e.category) ?? 0) + 1);
-  const chip = (id: string | null, label: string) =>
-    h('button', { type: 'button', class: 'lk-chip' + (category === id ? ' active' : ''), 'aria-pressed': String(category === id), title: id ? categories.find((c) => c.id === id)?.blurb : undefined, onclick: () => setCategory(category === id ? null : id) }, label);
-  bar.replaceChildren(chip(null, `All ${reference.length}`), ...categories.filter((c) => counts.has(c.id)).map((c) => chip(c.id, c.id)));
-  bar.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 function searchBox(id: string, placeholder: string, label: string, onInput: (v: string) => void, onKey?: (e: KeyboardEvent) => void, value = '') {
@@ -335,7 +301,6 @@ function referencePane(): HTMLElement {
     'div',
     { class: 'lk-pane', id: 'lk-pane-reference' },
     search,
-    h('div', { class: 'lk-chips', id: 'lk-chips', role: 'toolbar', 'aria-label': 'Categories' }),
     h('div', { class: 'lk-results', id: 'lk-results' }),
     h('div', { class: 'lk-foot', 'aria-hidden': 'true' }, h('span', {}, h('kbd', {}, '↑'), h('kbd', {}, '↓'), ' move'), h('span', {}, h('kbd', {}, '↵'), ' expand'), h('span', {}, h('kbd', {}, '⌘'), h('kbd', {}, '↵'), ' insert example')),
   );
@@ -452,7 +417,6 @@ function showTab(t: Tab, focus = true) {
   const body = root.querySelector('.lk-body')!;
   if (t === 'reference') {
     body.replaceChildren(referencePane());
-    renderChips();
     renderResults();
     if (focus) root.querySelector<HTMLInputElement>('#lk-search')?.focus();
   } else {
@@ -483,7 +447,6 @@ export function openLookup() {
   const ctx = contextQuery();
   if (ctx) {
     query = ctx;
-    category = null;
     openEntry = entryByName(ctx) ?? searchReference(ctx, 1)[0] ?? null;
     cursor = 0;
     tab = 'reference';
