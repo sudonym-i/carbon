@@ -225,9 +225,11 @@ async function compileWith(req: CompileRequest): Promise<CompileResult> {
 /**
  * The compiler does one thing at a time. Snippets the editor is waiting for
  * go first; whole documents (page preview, template thumbnails, PDF) after.
- * One snippet may be sent while another job runs, so the worker does not
- * wait for this thread to collect each result; a document is only sent when
- * nothing else is running, so a newer one can still replace it.
+ * Snippets are sent as soon as they are asked for (the engine runs them in
+ * order), so the worker never waits for this thread to collect a result
+ * before starting the next one. A document is only sent when nothing else
+ * is running, so snippets asked for meanwhile go first and a newer render
+ * can still replace it.
  */
 type Priority = 'interactive' | 'document';
 interface Job {
@@ -259,7 +261,7 @@ function schedule<T>(priority: Priority, run: () => Promise<T>, key?: string): P
 }
 
 function pump() {
-  while (running < 2) {
+  for (;;) {
     const job = queues.interactive.shift() ?? (running ? undefined : queues.document.shift());
     if (!job) return;
     running++;
