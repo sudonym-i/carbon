@@ -66,5 +66,11 @@ if (args.has('--markdown')) {
 if (missing) console.log(`${missing} budgeted metric(s) have no result (suite not run).`);
 if (breaches) {
   console.log(`${breaches} budget breach(es).`);
+  // In CI (report only), flag each breach as an annotation on the run.
+  if (process.env.GITHUB_ACTIONS && !args.has('--markdown')) {
+    for (const r of rows.filter((r) => r.status.startsWith('OVER'))) {
+      console.log(`::warning title=Perf budget::${r.suite} / ${r.metric}: median ${r.median}, p95 ${r.p95} (budget ${r.budget})`);
+    }
+  }
   if (!args.has('--warn')) process.exit(1);
 } else console.log('All measured metrics are within budget.');

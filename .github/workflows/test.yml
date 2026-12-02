@@ -100,10 +100,14 @@ jobs:
       - run: pnpm exec vitest run --project perf
       - run: pnpm build && node scripts/bundle-size.mjs
       - run: pnpm exec playwright test --project perf
+      # Report only: shared runners are 4-5x slower than the machines the
+      # budgets are set on and vary run to run, so breaches are shown in the
+      # summary and as warnings instead of failing. `pnpm perf:report` locally
+      # stays strict.
       - name: Budget report
         run: |
           node scripts/perf-report.mjs --markdown --warn >> "$GITHUB_STEP_SUMMARY"
-          node scripts/perf-report.mjs
+          node scripts/perf-report.mjs --warn
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: perf-results, path: perf/results/, retention-days: 90 }
