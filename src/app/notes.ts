@@ -340,6 +340,70 @@ export async function createFolder(dir: string, name: string): Promise<string> {
   return path;
 }
 
+/** Carry everything Carbon keeps per note over to its new path after a move. */
+function remap(moved: (path: string) => string | null) {
+  for (const map of [known, states] as Map<string, unknown>[]) {
+    const entries = [...map].flatMap(([k, val]) => {
+      const to = moved(k);
+      return to ? [[k, to, val] as const] : [];
+    });
+    for (const [k] of entries) map.delete(k);
+    for (const [, to, val] of entries) map.set(to, val);
+  }
+  for (const p of files.get()) {
+    const to = moved(p);
+    const tpl = to && store.get(vaultKey(`template:${p}`));
+    if (!to || !tpl) continue;
+    store.set(vaultKey(`template:${to}`), tpl);
+    store.remove(vaultKey(`template:${p}`));
+  }
+  const last = store.get(vaultKey('last'));
+  const lastTo = last && moved(last);
+  if (lastTo) store.set(vaultKey('last'), lastTo);
+  tabs.set(tabs.get().map((t) => (t.path && moved(t.path) ? { ...t, path: moved(t.path) } : t)));
+  saveTabs();
+  const cur = current.get();
+  const curTo = cur && moved(cur);
+  if (curTo) {
+    setNoteDir(dirOf(curTo));
+    current.set(curTo);
+  }
+}
+
+/**
+ * Move a note or folder (`from`, vault-relative) into the folder `toDir`
+ * (`''` for the top, or `sub/`). Returns the new path, or '' if nothing moved.
+ */
+export async function moveItem(from: string, toDir: string): Promise<string> {
+  if (!vault.get() || needsFolder('move notes')) return '';
+  const isDir = folders.get().includes(from);
+  const name = from.split('/').pop()!;
+  const to = toDir + name;
+  if (to === from) return '';
+  if (isDir && toDir.startsWith(`${from}/`)) {
+    toast('A folder can’t be moved into itself.', { kind: 'error', title: 'Could not move' });
+    return '';
+  }
+  const v = requireVault();
+  if (await v.exists(to)) {
+    const where = toDir ? `“${toDir.slice(0, -1).split('/').pop()}”` : 'the top folder';
+    toast(`Something named “${name}” is already in ${where}.`, { kind: 'error', title: 'Could not move' });
+    return '';
+  }
+  // Write unsaved typing first, so it lands in the note before it moves.
+  if (pendingSave) await flushSave();
+  try {
+    await v.rename(from, to);
+  } catch (e) {
+    toast(String((e as Error).message ?? e), { kind: 'error', title: 'Could not move' });
+    return '';
+  }
+  const prefix = `${from}/`;
+  remap((p) => (p === from ? to : isDir && p.startsWith(prefix) ? to + p.slice(from.length) : null));
+  await refreshFiles();
+  return to;
+}
+
 /** Forget an open note that is gone from disk (state, template choice, tabs). */
 async function forget(path: string) {
   if (pendingSave?.path === path) {

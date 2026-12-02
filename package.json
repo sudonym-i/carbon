@@ -4,6 +4,11 @@
   "version": "0.1.0",
   "description": "A live-preview desktop editor for Typst",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sudonym-i/carbon.git"
+  },
+  "homepage": "https://github.com/sudonym-i/carbon",
   "type": "module",
   "scripts": {
     "dev": "vite",

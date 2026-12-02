@@ -3,6 +3,7 @@ name = "carbon"
 version = "0.1.0"
 description = "A live-preview editor for Typst"
 license = "MIT"
+repository = "https://github.com/sudonym-i/carbon"
 edition = "2024"
 rust-version = "1.90"
 

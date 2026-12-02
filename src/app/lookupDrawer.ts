@@ -307,7 +307,6 @@ function referencePane(): HTMLElement {
 // ---------------------------------------------------------------- symbols
 
 let symQuery = '';
-let symGroup: string | null = null;
 
 function symbolTile(s: Sym): HTMLElement {
   const title = [s.name, s.latex && `LaTeX ${s.latex}`, s.short && `shorthand ${s.short}`].filter(Boolean).join(' · ');
@@ -346,8 +345,7 @@ function showSymbolInfo(s: Sym) {
 function renderSymbols() {
   const grid = $('#lk-symbols');
   if (!grid) return;
-  let list = symQuery.trim() ? searchSymbols(symQuery) : symbols;
-  if (symGroup) list = list.filter((s) => s.group === symGroup);
+  const list = symQuery.trim() ? searchSymbols(symQuery) : symbols;
   if (!list.length) {
     grid.replaceChildren(h('div', { class: 'lk-empty' }, h('p', {}, `No symbol matches “${symQuery}”.`)));
     return;
@@ -364,26 +362,6 @@ function renderSymbols() {
 }
 
 function symbolsPane(): HTMLElement {
-  const chips = h(
-    'div',
-    { class: 'lk-chips', role: 'toolbar', 'aria-label': 'Symbol groups' },
-    ...[null, ...symbolGroups].map((g) =>
-      h(
-        'button',
-        {
-          type: 'button',
-          class: 'lk-chip' + (symGroup === g ? ' active' : ''),
-          'data-group': g ?? '',
-          onclick: () => {
-            symGroup = symGroup === g ? null : g;
-            for (const b of chips.querySelectorAll<HTMLElement>('.lk-chip')) b.classList.toggle('active', b.dataset.group === (symGroup ?? ''));
-            renderSymbols();
-          },
-        },
-        g ?? 'All',
-      ),
-    ),
-  );
   return h(
     'div',
     { class: 'lk-pane', id: 'lk-pane-symbols' },
@@ -391,7 +369,6 @@ function symbolsPane(): HTMLElement {
       symQuery = v;
       renderSymbols();
     }, undefined, symQuery),
-    chips,
     h('div', { class: 'lk-results', id: 'lk-symbols' }),
     h('div', { class: 'lk-syminfo', id: 'lk-syminfo' }, h('span', { class: 'lk-syminfo-hint' }, 'Click to insert — the name inside $…$, #sym.name in text.')),
   );

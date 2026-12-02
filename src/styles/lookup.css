@@ -45,6 +45,9 @@
     width: 100vw;
     border-radius: 0;
   }
+  html.vibrancy .lk-head {
+    padding-left: calc(var(--traffic-lights) + var(--space-2));
+  }
 }
 
 .lk-head {
@@ -328,18 +331,7 @@
   color: var(--text);
 }
 
-/* -------- category chips */
-.lk-chips {
-  display: flex;
-  gap: 4px;
-  padding: 0 var(--space-3) var(--space-2);
-  overflow-x: auto;
-  flex-shrink: 0;
-  scrollbar-width: none;
-}
-.lk-chips::-webkit-scrollbar {
-  display: none;
-}
+/* -------- chips */
 .lk-chip {
   flex-shrink: 0;
   height: 24px;

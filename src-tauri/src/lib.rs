@@ -5,6 +5,7 @@ use std::sync::Mutex;
 
 use tauri::{Emitter, Manager};
 use tauri_plugin_fs::FsExt;
+use tauri_plugin_opener::OpenerExt;
 
 /// Paths the OS asked us to open (Finder double-click, `open -a`, argv) before
 /// the frontend was ready to receive them. The frontend drains this on startup.
@@ -14,6 +15,21 @@ struct PendingOpens(Mutex<Vec<String>>);
 #[tauri::command]
 fn take_opened_paths(pending: tauri::State<PendingOpens>) -> Vec<String> {
   std::mem::take(&mut *pending.0.lock().unwrap())
+}
+
+/// Open a folder in the system file manager (Finder on macOS). Only folders
+/// the user already gave Carbon access to, so the webview can't launch
+/// arbitrary files or apps through it.
+#[tauri::command]
+fn open_folder(app: tauri::AppHandle, path: String) -> Result<(), String> {
+  let p = PathBuf::from(&path);
+  if !p.is_dir() {
+    return Err(format!("Not a folder: {path}"));
+  }
+  if !app.fs_scope().is_allowed(&p) {
+    return Err(format!("Carbon has no access to {path}"));
+  }
+  app.opener().open_path(path, None::<&str>).map_err(|e| e.to_string())
 }
 
 /// Let the frontend read and write a file or folder the OS handed us, then
@@ -46,6 +62,7 @@ pub fn run() {
     .plugin(tauri_plugin_opener::init())
     .invoke_handler(tauri::generate_handler![
       take_opened_paths,
+      open_folder,
       kernel::python_check,
       kernel::pip_run,
       kernel::pip_list,

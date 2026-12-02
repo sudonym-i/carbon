@@ -8,3 +8,11 @@ perf/results/
 playwright-report/
 test-results/
 e2e/.fake-tauri.js
+
+# Editor and local tooling
+.claude/
+.vscode/
+.idea/
+*.log
+.env
+.env.*

@@ -1,11 +1,14 @@
 /** Sidebar: file tree, outline, tabs and collapse. */
 import { EditorView } from '@codemirror/view';
+import { invoke } from '@tauri-apps/api/core';
+import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { outline } from '../editor/livePreview';
 import { icons } from '../icons';
 import { $, h, icon } from './dom';
 import { contextMenu, type MenuItem } from './menu';
-import { createFolder, createNoteIn, deleteFolder, deleteNote, openNote } from './notes';
-import { current, debounce, dirOf, displayName, editorState, files, folders, reading, vault, view } from './state';
+import { createFolder, createNoteIn, deleteFolder, deleteNote, moveItem, openNote } from './notes';
+import { current, debounce, dirOf, displayName, editorState, files, folders, reading, store, vault, vaultKey, view } from './state';
+import { toast } from './ui';
 
 const mobile = window.matchMedia('(max-width: 720px)');
 
@@ -39,14 +42,69 @@ function buildTree(paths: string[], dirs: string[]): Dir {
   return root;
 }
 
+// ---------------------------------------------------------------- collapsing
+
+/** Collapsed folders of the open vault, remembered per vault. */
+let collapsed = new Set<string>();
+let collapsedFor: string | null = null;
+
+function loadCollapsed() {
+  const key = vaultKey('collapsed');
+  if (key === collapsedFor) return;
+  collapsedFor = key;
+  try {
+    collapsed = new Set(JSON.parse(store.get(key) ?? '[]') as string[]);
+  } catch {
+    collapsed = new Set();
+  }
+}
+
+const saveCollapsed = () => store.set(vaultKey('collapsed'), JSON.stringify([...collapsed]));
+
+/** Expand or collapse a folder (`sub` or `sub/deep`) in place, without re-rendering the tree. */
+export function setFolderOpen(path: string, open: boolean) {
+  if (open === !collapsed.has(path)) return;
+  if (open) collapsed.delete(path);
+  else collapsed.add(path);
+  saveCollapsed();
+  const panel = $('#panel-files');
+  const sel = CSS.escape(path);
+  panel.querySelector(`[data-dir="${sel}"]`)?.setAttribute('aria-expanded', String(open));
+  panel.querySelector(`[data-children="${sel}"]`)?.classList.toggle('collapsed', !open);
+}
+
+/** Expand every folder above a path (`sub/deep/` or `sub/deep/a.typ`), so it can be seen. */
+function revealIn(path: string) {
+  const parts = path.split('/').slice(0, -1);
+  parts.forEach((_, i) => setFolderOpen(parts.slice(0, i + 1).join('/'), true));
+}
+
 /** `prefix` is the folder's path with a trailing slash (`''` at the top). */
 function renderDir(dir: Dir, active: string | null, prefix = ''): HTMLElement[] {
   const out: HTMLElement[] = [];
   for (const [name, sub] of [...dir.dirs].sort(([a], [b]) => a.localeCompare(b))) {
     const path = prefix + name;
+    const open = !collapsed.has(path);
     out.push(
-      h('div', { class: 'tree-folder', title: path, 'data-dir': path }, icon(icons.folder), h('span', { class: 'tree-label' }, name)),
-      h('div', { class: 'tree-children', role: 'group', 'data-children': path }, ...renderDir(sub, active, path + '/')),
+      h(
+        'button',
+        {
+          class: 'tree-folder',
+          title: path,
+          'data-dir': path,
+          'aria-expanded': String(open),
+          onclick: () => setFolderOpen(path, collapsed.has(path)),
+          onkeydown: (e: KeyboardEvent) => {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+            e.preventDefault();
+            setFolderOpen(path, e.key === 'ArrowRight');
+          },
+        },
+        icon(icons.chevron, 'ic tree-chevron'),
+        icon(icons.folder),
+        h('span', { class: 'tree-label' }, name),
+      ),
+      h('div', { class: 'tree-children' + (open ? '' : ' collapsed'), role: 'group', 'data-children': path }, ...renderDir(sub, active, path + '/')),
     );
   }
   for (const path of dir.files) {
@@ -67,8 +125,20 @@ function renderDir(dir: Dir, active: string | null, prefix = ''): HTMLElement[] 
 let rendering = false;
 let pending: { dir: string; kind: 'note' | 'folder'; row: HTMLElement; input: HTMLInputElement } | null = null;
 
+/** The note the tree last showed as active, to reveal it when another note opens. */
+let shownActive: string | null = null;
+
 function renderFiles() {
   const panel = $('#panel-files');
+  loadCollapsed();
+  // Opening a note inside a collapsed folder expands the folders above it.
+  const active = current.get();
+  if (active && active !== shownActive) {
+    const parts = active.split('/').slice(0, -1);
+    const above = parts.map((_, i) => parts.slice(0, i + 1).join('/')).filter((d) => collapsed.has(d));
+    if (above.length) (above.forEach((d) => collapsed.delete(d)), saveCollapsed());
+  }
+  shownActive = active;
   const typing = pending && document.activeElement === pending.input;
   rendering = true;
   panel.replaceChildren(...renderDir(buildTree(files.get(), folders.get()), current.get()));
@@ -103,6 +173,7 @@ function showNameInput(dir: string, kind: 'note' | 'folder') {
     placeholder: kind === 'note' ? 'Note name' : 'Folder name',
     'aria-label': kind === 'note' ? 'New note name' : 'New folder name',
   });
+  revealIn(dir);
   const row = h('div', { class: 'tree-item tree-new' }, icon(kind === 'note' ? icons.file : icons.folder), input);
   if (!placeNameRow(row, dir, kind)) return;
   const self = { dir, kind, row, input };
@@ -130,7 +201,25 @@ function showNameInput(dir: string, kind: 'note' | 'folder') {
   input.focus();
 }
 
-/** Right-click in the file tree: new note / folder in the folder clicked, or delete what was clicked. */
+const platform = navigator.platform;
+const fileManager = /Mac/i.test(platform) ? 'Finder' : /Win/i.test(platform) ? 'File Explorer' : 'File Manager';
+
+const failed = (title: string) => (e: unknown) => toast(String((e as Error)?.message ?? e), { kind: 'error', title });
+/** Show a file selected in its folder. */
+const reveal = (abs: string) => revealItemInDir(abs).catch(failed('Could not reveal'));
+/** Open a folder itself in the file manager. */
+const openFolder = (abs: string) => invoke('open_folder', { path: abs }).catch(failed('Could not open folder'));
+
+async function copyText(text: string, what: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(what, { kind: 'success', duration: 1800 });
+  } catch {
+    toast('Clipboard access was blocked.', { kind: 'error', title: 'Could not copy' });
+  }
+}
+
+/** Right-click in the file tree: new note / folder in the folder clicked; reveal, copy the path of or delete what was clicked. */
 function onFilesContextMenu(e: MouseEvent) {
   e.preventDefault();
   if (!vault.get()) return;
@@ -142,6 +231,18 @@ function onFilesContextMenu(e: MouseEvent) {
     { label: 'New note', icon: icons.compose, run: () => showNameInput(dir, 'note') },
     { label: 'New folder', icon: icons.folder, run: () => showNameInput(dir, 'folder') },
   ];
+  const v = vault.get()!;
+  const rel = note ?? folder ?? '';
+  const abs = rel ? v.abs(rel) : v.root;
+  // A single open file: its folder isn't Carbon's to open.
+  if (v.kind === 'folder' || note) items.push(
+    null,
+    note
+      ? { label: `Reveal in ${fileManager}`, icon: icons.folderOpen, run: () => reveal(abs) }
+      : { label: `Open in ${fileManager}`, icon: icons.folderOpen, run: () => openFolder(abs) },
+    { label: 'Copy path', icon: icons.copy, run: () => copyText(abs, 'Path copied') },
+  );
+  if (rel) items.push({ label: 'Copy relative path', icon: icons.copy, run: () => copyText(rel, 'Relative path copied') });
   if (note) items.push(null, { label: 'Delete note', icon: icons.trash, danger: true, run: () => deleteNote(note) });
   if (folder) items.push(null, { label: 'Delete folder', icon: icons.trash, danger: true, run: () => deleteFolder(folder) });
   // Opened from the keyboard (Shift+F10 / Menu key): no pointer position.
@@ -153,6 +254,121 @@ function onFilesContextMenu(e: MouseEvent) {
     y = r.bottom;
   }
   contextMenu(x, y, items, fromKeyboard);
+}
+
+// ---------------------------------------------------------------- moving
+
+/** A note or folder being dragged to another folder (it becomes a drag once the pointer has moved a little). */
+let drag: { path: string; isDir: boolean; x: number; y: number; ghost: HTMLElement | null; dest: string | null } | null = null;
+
+/** The folder a drop at (x, y) would move into (`''` for the top), or null outside the file tree. */
+function dropDir(x: number, y: number): string | null {
+  const panel = $('#panel-files');
+  const el = document.elementFromPoint(x, y);
+  if (!el || !panel.contains(el)) return null;
+  const row = el.closest<HTMLElement>('[data-dir], [data-path], [data-children]');
+  if (!row) return '';
+  if (row.dataset.dir !== undefined) return `${row.dataset.dir}/`;
+  if (row.dataset.children !== undefined) return `${row.dataset.children}/`;
+  return dirOf(row.dataset.path!);
+}
+
+/** Moving `path` into `dir` would change something (and not put a folder inside itself). */
+const canDrop = (path: string, isDir: boolean, dir: string) => dir !== dirOf(path) && !(isDir && dir.startsWith(`${path}/`));
+
+function highlightDrop(dir: string | null) {
+  const panel = $('#panel-files');
+  panel.querySelectorAll('.drop-target').forEach((e) => e.classList.remove('drop-target'));
+  panel.classList.toggle('drop-target', dir === '');
+  if (!dir) return;
+  const folder = CSS.escape(dir.slice(0, -1));
+  panel.querySelectorAll(`[data-dir="${folder}"], [data-children="${folder}"]`).forEach((e) => e.classList.add('drop-target'));
+}
+
+/** The folder a drag is hovering over, which opens if it stays there. */
+let springDir: string | null = null;
+let springTimer: number | undefined;
+
+function endDrag() {
+  if (!drag) return;
+  clearTimeout(springTimer);
+  springDir = null;
+  drag.ghost?.remove();
+  highlightDrop(null);
+  $('#panel-files').querySelectorAll('.dragging').forEach((e) => e.classList.remove('dragging'));
+  document.body.classList.remove('tree-dragging');
+  window.removeEventListener('pointermove', onDragMove);
+  window.removeEventListener('pointerup', onDragEnd);
+  window.removeEventListener('pointercancel', cancelDrag);
+  window.removeEventListener('keydown', onDragKey, true);
+  window.removeEventListener('blur', cancelDrag);
+  drag = null;
+}
+
+const cancelDrag = () => endDrag();
+
+function onDragKey(e: KeyboardEvent) {
+  if (e.key !== 'Escape' || !drag?.ghost) return;
+  e.preventDefault();
+  e.stopPropagation();
+  endDrag();
+}
+
+function onDragStart(e: PointerEvent) {
+  if (e.button !== 0 || drag || vault.get()?.kind !== 'folder') return;
+  const target = e.target as HTMLElement;
+  if (target.closest('.tree-input')) return;
+  const row = target.closest<HTMLElement>('[data-path], [data-dir]');
+  if (!row) return;
+  const isDir = row.dataset.dir !== undefined;
+  drag = { path: (isDir ? row.dataset.dir : row.dataset.path)!, isDir, x: e.clientX, y: e.clientY, ghost: null, dest: null };
+  window.addEventListener('pointermove', onDragMove);
+  window.addEventListener('pointerup', onDragEnd);
+  window.addEventListener('pointercancel', cancelDrag);
+  window.addEventListener('keydown', onDragKey, true);
+  window.addEventListener('blur', cancelDrag);
+}
+
+function onDragMove(e: PointerEvent) {
+  if (!drag) return;
+  if (!drag.ghost) {
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
+    const name = drag.isDir ? drag.path.split('/').pop()! : displayName(drag.path);
+    drag.ghost = h('div', { class: 'tree-ghost', 'aria-hidden': 'true' }, icon(drag.isDir ? icons.folder : icons.file), h('span', {}, name));
+    document.body.append(drag.ghost);
+    document.body.classList.add('tree-dragging');
+    const sel = drag.isDir ? `[data-dir="${CSS.escape(drag.path)}"], [data-children="${CSS.escape(drag.path)}"]` : `[data-path="${CSS.escape(drag.path)}"]`;
+    $('#panel-files').querySelectorAll(sel).forEach((el) => el.classList.add('dragging'));
+    getSelection()?.removeAllRanges();
+  }
+  e.preventDefault();
+  drag.ghost.style.transform = `translate(${e.clientX + 12}px, ${e.clientY + 6}px)`;
+  const dir = dropDir(e.clientX, e.clientY);
+  drag.dest = dir !== null && canDrop(drag.path, drag.isDir, dir) ? dir : null;
+  highlightDrop(drag.dest);
+  // Hovering over a collapsed folder for a moment opens it, to drop deeper inside.
+  const hoverDir = drag.dest ? drag.dest.slice(0, -1) : null;
+  if (hoverDir !== springDir) {
+    clearTimeout(springTimer);
+    springDir = hoverDir;
+    if (hoverDir && collapsed.has(hoverDir)) springTimer = window.setTimeout(() => setFolderOpen(hoverDir, true), 600);
+  }
+  // Scroll the tree when dragging near its top or bottom edge.
+  const panel = $('#panel-files');
+  const r = panel.getBoundingClientRect();
+  if (e.clientY < r.top + 24) panel.scrollTop -= 8;
+  else if (e.clientY > r.bottom - 24) panel.scrollTop += 8;
+}
+
+function onDragEnd() {
+  const d = drag;
+  endDrag();
+  if (!d?.ghost) return;
+  // The click that ends a drag shouldn't also open the note under the pointer.
+  const swallow = (e: Event) => (e.stopPropagation(), e.preventDefault());
+  window.addEventListener('click', swallow, { capture: true, once: true });
+  setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0);
+  if (d.dest !== null) moveItem(d.path, d.dest);
 }
 
 // ---------------------------------------------------------------- outline
@@ -253,6 +469,7 @@ export function initSidebar() {
   folders.subscribe(renderFiles);
   current.subscribe(renderFiles);
   $('#panel-files').addEventListener('contextmenu', onFilesContextMenu);
+  $('#panel-files').addEventListener('pointerdown', onDragStart);
   let outlined: string | null = null; // note the outline is for
   editorState.subscribe(() => {
     stale = true;
@@ -263,5 +480,12 @@ export function initSidebar() {
   mobile.addEventListener('change', () => {
     $('#app').classList.remove('sidebar-open');
     refreshOutline();
+  });
+  // Escape dismisses the overlay sidebar (after menus, renames, etc. have had their turn).
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || !mobile.matches) return;
+    if (!$('#app').classList.contains('sidebar-open')) return;
+    e.preventDefault();
+    closeDrawer();
   });
 }

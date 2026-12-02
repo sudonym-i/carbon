@@ -153,6 +153,10 @@ export function createFakeTauri(win: any): FakeTauri {
         return null;
       case 'plugin:window|theme':
         return fake.windowTheme ?? 'light';
+      case 'open_folder':
+        if (!fake.fs.isDir(args.path)) throw new Error(`Not a folder: ${args.path}`);
+        fake.opened.push({ cmd, args });
+        return null;
       case 'take_opened_paths': {
         const p = fake.openedPaths;
         fake.openedPaths = [];

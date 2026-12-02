@@ -32,7 +32,7 @@
   --header-h: 44px;
   --sidebar-w: 280px;
   /* Space around and between the floating cards (sidebar, document, lookup). */
-  --frame: 16px;
+  --frame: 8px;
 
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --dur-fast: 120ms;
