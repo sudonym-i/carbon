@@ -5,7 +5,7 @@
  */
 import { MemoryAccessModel } from '@myriaddreamin/typst.ts';
 import { TypstSnippet } from '@myriaddreamin/typst.ts/contrib/snippet';
-import { pullSync } from './packages';
+import { pullSync } from './packages.ts';
 
 /** Compiler plugins to pass to `$typst.use(...)`. */
 export function packageProviders() {
