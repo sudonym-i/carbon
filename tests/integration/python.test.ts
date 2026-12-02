@@ -8,6 +8,7 @@ const output = (app: App, i = 0) => findCells(app.view().state.doc.toString())[i
 async function runAt(app: App, code: string) {
   const doc = app.view().state.doc.toString();
   const pos = doc.indexOf(code);
+  expect(pos, `cell ${JSON.stringify(code)} in the note`).toBeGreaterThanOrEqual(0);
   app.view().dispatch({ selection: { anchor: pos } });
   expect(app.status.runCellCommand(app.view())).toBe(true);
 }
@@ -102,9 +103,13 @@ describe('python cells', () => {
   });
 
   it('streamed output appears while running', async () => {
-    const app = await bootApp({ folder: '/n', files: { '/n/a.typ': cell('print("a")\nsleep(200)') + '\n' } });
+    const app = await bootApp({ folder: '/n', files: { '/n/a.typ': cell('print("a")\nsleep(10000)') + '\n' } });
     await runAt(app, 'print');
+    // The cell keeps running until interrupted, so a slow poll cannot miss its stream.
     await until(() => app.view().state.field(app.status.runs).some((r) => r.stream.includes('a\n')), { message: 'stream' });
+    expect(output(app)).toBeNull();
+    app.python.interrupt();
+    await until(() => output(app), { message: 'output after interrupt' });
   });
 
   it('a kernel that fails to start shows a toast', async () => {

@@ -1,5 +1,5 @@
 {
-  "$comment": "Upper limits per metric (stat: median or p95). Set ~3x the values measured on an M-series Mac (2026-11) to absorb CI noise; tighten as history accumulates. Check with `pnpm perf:report`.",
+  "$comment": "Upper limits per metric (stat: median or p95). Set ~3x the values measured on an M-series Mac (2026-11) to absorb CI noise; cold-start metrics (boot, template thumbnails) get more, since GitHub runners measure them ~4-5x slower. Tighten as history accumulates. Check with `pnpm perf:report`.",
   "core": {
     "parse 20KB": {
       "p95": 1
@@ -111,7 +111,7 @@
       "p95": 3000
     },
     "template thumbnails": {
-      "median": 1500
+      "median": 3000
     }
   },
   "webkit": {
@@ -129,7 +129,7 @@
       "median": 300
     },
     "template thumbnails": {
-      "median": 1500
+      "median": 3000
     }
   },
   "bundle": {

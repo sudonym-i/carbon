@@ -51,7 +51,30 @@ export async function until<T>(fn: () => T | Promise<T>, { timeout = 3000, messa
   }
 }
 
+/** The app booted last, still running until the next boot shuts it down. */
+let previous: App | null = null;
+
+/**
+ * Stop the previous test's app. Its modules stay loaded and reach Tauri
+ * through the global `window.__TAURI_INTERNALS__`, so once the next fake is
+ * installed, a late autosave or output write of the old app would land on the
+ * new test's disk (and show up there as an outside edit). Flush and close its
+ * folder while its own fake is still installed, and stop its editor.
+ */
+async function shutDownPrevious() {
+  const app = previous;
+  previous = null;
+  if (!app) return;
+  await app.notes.loadVault(null).catch(() => undefined);
+  try {
+    app.view().destroy();
+  } catch {
+    // never initialised
+  }
+}
+
 export async function bootApp(opts: BootOptions = {}): Promise<App> {
+  await shutDownPrevious();
   vi.resetModules();
   document.body.innerHTML = body;
   localStorage.clear();
@@ -74,7 +97,7 @@ export async function bootApp(opts: BootOptions = {}): Promise<App> {
   else await until(() => !document.querySelector<HTMLElement>('#start')!.hidden, { message: 'start screen' });
 
   const view = () => state.view();
-  return {
+  previous = {
     fake,
     notes,
     state,
@@ -89,4 +112,5 @@ export async function bootApp(opts: BootOptions = {}): Promise<App> {
     },
     toasts: () => [...document.querySelectorAll('.toast')].map((t) => t.textContent ?? ''),
   };
+  return previous;
 }

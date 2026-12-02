@@ -104,14 +104,13 @@ def display(*objs):
 def _display(obj, plain_kind):
     if _run is None:
         return
-    try:
-        from matplotlib.figure import Figure  # noqa: PLC0415
-
-        if isinstance(obj, Figure):
-            _run.add({"kind": "svg", "data": _figure_svg(obj)})
-            return
-    except ImportError:
-        pass
+    # Only if matplotlib is already loaded: a Figure cannot exist otherwise, and
+    # importing it here would be slow (and, the first time on a machine, print
+    # "building the font cache" into the cell's output).
+    mpl_figure = sys.modules.get("matplotlib.figure")
+    if mpl_figure is not None and isinstance(obj, mpl_figure.Figure):
+        _run.add({"kind": "svg", "data": _figure_svg(obj)})
+        return
     svg = getattr(obj, "_repr_svg_", None)
     if callable(svg):
         data = svg()
