@@ -57,14 +57,14 @@ class Kernel:
             raise EOFError("kernel exited: " + self.proc.stderr.read())
         return json.loads(result["line"])
 
-    def run(self, code, on_message=None):
+    def run(self, code, on_message=None, timeout=20):
         """Execute a cell; returns (done, other messages seen before it)."""
         self.seq += 1
         rid = f"r{self.seq}"
         self.send({"id": rid, "code": code})
         seen = []
         while True:
-            msg = self.recv()
+            msg = self.recv(timeout)
             if msg["type"] == "done" and msg["id"] == rid:
                 return msg, seen
             seen.append(msg)
@@ -218,7 +218,9 @@ class KernelTest(unittest.TestCase):
 
     @unittest.skipUnless(has_module("matplotlib"), "matplotlib not installed")
     def test_matplotlib_inline(self):
-        done, _ = self.k.run("import matplotlib.pyplot as plt\nplt.plot([1, 2, 3])\nplt.show()")
+        # The first import on a fresh machine builds matplotlib's font cache,
+        # which takes over 20 s on a slow CI runner.
+        done, _ = self.k.run("import matplotlib.pyplot as plt\nplt.plot([1, 2, 3])\nplt.show()", timeout=180)
         self.assertTrue(done["ok"], done)
         svgs = [o for o in done["outputs"] if o["kind"] == "svg"]
         self.assertEqual(len(svgs), 1)

@@ -4,7 +4,7 @@
  * SVG immediately; the real compiler is covered by the `typst` project.
  */
 import 'fake-indexeddb/auto';
-import { vi } from 'vitest';
+import { afterAll, vi } from 'vitest';
 
 vi.mock('/src/typst/render.ts', async () => {
   const actual = await vi.importActual<Record<string, unknown>>('/src/typst/render.ts').catch(() => ({}));
@@ -36,4 +36,27 @@ vi.mock('/src/typst/render.ts', async () => {
 {
   const dispatch = document.dispatchEvent.bind(document);
   document.dispatchEvent = (e: Event) => (e.type === 'selectionchange' ? true : dispatch(e));
+}
+
+// The app leaves timers running (autosave debounces, the 1.5 s idle prefetch in
+// src/app/lazy.ts). One that outlives the file fires after happy-dom is torn
+// down, throws "window is not defined", and fails the run as an unhandled
+// error. Cancel whatever is still pending when the file ends.
+{
+  const pending = new Set<ReturnType<typeof setTimeout>>();
+  const realSetTimeout = globalThis.setTimeout;
+  const tracked = ((fn: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+    const id = realSetTimeout(() => {
+      pending.delete(id);
+      fn(...args);
+    }, ms);
+    pending.add(id);
+    return id;
+  }) as unknown as typeof setTimeout;
+  globalThis.setTimeout = tracked;
+  if (typeof window !== 'undefined') window.setTimeout = tracked;
+  afterAll(() => {
+    for (const id of pending) clearTimeout(id);
+    pending.clear();
+  });
 }

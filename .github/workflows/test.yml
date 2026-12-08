@@ -4,8 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-  schedule:
-    - cron: '0 4 * * *' # nightly: network-dependent tests
   workflow_dispatch:
 
 concurrency:
@@ -112,9 +110,10 @@ jobs:
         if: always()
         with: { name: perf-results, path: perf/results/, retention-days: 90 }
 
-  nightly:
-    name: Nightly (network)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+  # Network-dependent tests: run by hand (Actions > test > Run workflow).
+  network:
+    name: Network (manual)
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
