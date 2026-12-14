@@ -9,6 +9,110 @@ test('math renders as SVG and its source opens on click', async ({ carbon, page 
   await expect(page.locator('.cm-line').first()).toContainText('$x^2$');
 });
 
+test('the hover highlight of inline math covers everything drawn', async ({ carbon, page }) => {
+  const equations = ['$x$', '$f_(j_k)$', '$sum_(i=1)^n i/(1+x/y)$', '$vec(1,2,3,4)$', '$"xor" = \\ (lambda b. b) \\ a arrow.r_beta$'];
+  await carbon.boot({ files: { '/n/a.typ': equations.join('\n\n') + '\n\nend' }, folder: '/n' });
+  await page.locator('.cm-line').last().click();
+  const math = page.locator('.cb-math-inline');
+  await expect(math.locator('svg')).toHaveCount(equations.length);
+  for (let i = 0; i < equations.length; i++) {
+    await math.nth(i).hover();
+    const gap = await math.nth(i).evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const mark = getComputedStyle(el, '::before');
+      const ink = [...el.querySelectorAll('svg use, svg .typst-shape')].map((g) => g.getBoundingClientRect());
+      return {
+        top: Math.min(...ink.map((r) => r.top)) - (box.top + parseFloat(mark.top)),
+        bottom: box.bottom - parseFloat(mark.bottom) - Math.max(...ink.map((r) => r.bottom)),
+      };
+    });
+    // All of it inside, and no more room than a lowercase letter leaves above itself.
+    for (const side of [gap.top, gap.bottom]) {
+      expect(side, equations[i]).toBeGreaterThanOrEqual(0);
+      expect(side, equations[i]).toBeLessThan(8);
+    }
+  }
+});
+
+test('the inline math preview stays below the source and survives errors', async ({ carbon, page }) => {
+  const filler = Array.from({ length: 60 }, (_, i) => `Line ${i}`).join('\n\n');
+  await carbon.boot({ files: { '/n/a.typ': `${filler}\n\nText $x^2$ here.\n\n${filler}` }, folder: '/n' });
+  const tip = page.locator('.cb-math-tip');
+  const scroller = page.locator('.cm-scroller');
+  const math = page.locator('.cb-math-inline');
+  // Put the equation on the last visible line, where there is no room below it.
+  await expect(async () => {
+    const gap = await scroller.evaluate((el) => {
+      const m = el.querySelector('.cb-math-inline');
+      const gap = m ? m.getBoundingClientRect().bottom + 4 - el.getBoundingClientRect().bottom : 400;
+      el.scrollTop += gap;
+      return m ? Math.abs(gap) : 1e4;
+    });
+    expect(gap).toBeLessThan(2);
+  }).toPass();
+  await expect(math.locator('svg')).toHaveCount(1);
+  await math.click();
+  const below = async () => {
+    await expect(tip.locator('svg')).toBeVisible();
+    await expect
+      .poll(async () => {
+        const [t, s, box] = await Promise.all([tip.boundingBox(), page.locator('.cb-math-src').last().boundingBox(), scroller.boundingBox()]);
+        return t!.y >= s!.y + s!.height - 1 && t!.y < s!.y + s!.height + 20 && t!.y + t!.height <= box!.y + box!.height;
+      })
+      .toBe(true);
+  };
+  await below();
+
+  await page.keyboard.press('End');
+  for (let i = 0; i < ' here.'.length + 1; i++) await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type('+1/2+n');
+  await below();
+  await page.waitForTimeout(500);
+  const before = await tip.innerHTML();
+  await page.keyboard.type('ope'); // `+n` is fine, `+nope` is an unknown variable
+  await page.waitForTimeout(500);
+  expect((await tip.innerHTML()) === before, 'still the last version that compiled').toBe(true);
+  await below();
+
+  // Rows: below the last one, wherever the cursor is.
+  for (let i = 0; i < '+nope'.length; i++) await page.keyboard.press('Backspace');
+  await page.keyboard.type(' \\');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('y');
+  await below();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft'); // into the first row
+  await below();
+});
+
+test('an inline equation that never compiled shows its error', async ({ carbon, page }) => {
+  await carbon.boot({ files: { '/n/a.typ': 'Text $nope$ here.\n\nend' }, folder: '/n' });
+  await page.locator('.cb-math-inline').click();
+  const tip = page.locator('.cb-math-tip');
+  await expect(tip).toContainText('unknown variable');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Delete');
+  await page.keyboard.type('x');
+  await expect(tip.locator('svg')).toBeVisible();
+});
+
+test('typing `\\` and Enter in an equation leaves the rest of the note alone', async ({ carbon, page }) => {
+  await carbon.boot({ files: { '/n/a.typ': '\n\nText $x^2$ here.\n\n$ sum_i i $\n\nend' }, folder: '/n' });
+  await page.locator('.cm-line').first().click();
+  const intact = async () => {
+    await expect(page.locator('.cb-math-inline svg')).toHaveCount(1);
+    await expect(page.locator('.cb-math-display svg')).toHaveCount(1);
+    await expect(page.locator('.cm-content')).toContainText('here.');
+  };
+  await page.keyboard.type('$a = b \\');
+  await intact();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('+ c \\');
+  await intact();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('d$');
+  await intact();
+  expect(await carbon.editorText()).toMatch(/^\$a = b \\\n\+ c \\\nd\$\n\nText/);
+});
+
 test('block code renders, note rules apply, errors are reported', async ({ carbon, page }) => {
   await carbon.boot({
     files: { '/n/a.typ': '#let accent = blue\n\n#table(columns: 2)[a][b]\n\n#rect(fill: accent)[ok]\n\n#nope()\n\nend' },

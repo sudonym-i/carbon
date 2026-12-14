@@ -322,6 +322,50 @@
 .cb-block:not(.cb-preview):hover {
   background: var(--accent-soft);
 }
+/* Inline equations are drawn taller than their box: the highlight covers what
+   is drawn (--ink-* are set by measureInk in livePreview.ts). */
+.cb-math-inline:not(.cb-error, .cb-loading) {
+  position: relative;
+  isolation: isolate;
+}
+.cb-math-inline:not(.cb-error, .cb-loading):hover {
+  background: none;
+}
+.cb-math-inline:not(.cb-error, .cb-loading):hover::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: calc(-2px - var(--ink-top, 0px)) -1px calc(-2px - var(--ink-bottom, 0px));
+  border-radius: inherit;
+  background: var(--accent-soft);
+}
+/* Floats below an inline equation while it is edited. Clicks go to the text under it. */
+.app .cm-editor .cb-math-tip {
+  margin-top: 4px;
+  padding: calc(8px + var(--ink-top, 0px)) 12px calc(8px + var(--ink-bottom, 0px));
+  color: var(--text);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  line-height: 0;
+  pointer-events: none;
+}
+.cb-math-tip svg {
+  display: inline-block;
+  overflow: visible;
+  max-width: 100%;
+  height: auto;
+}
+.cb-math-tip-empty {
+  visibility: hidden;
+}
+.app .cm-editor .cb-math-tip-error {
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--danger);
+  white-space: pre-wrap;
+}
 .cb-preview {
   cursor: default;
   margin: 6px 0 10px;

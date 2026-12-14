@@ -9,7 +9,7 @@
  */
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { ChangeSet, EditorState, Range, StateEffect, StateField, Text, Transaction } from '@codemirror/state';
-import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetType } from '@codemirror/view';
+import { Decoration, DecorationSet, EditorView, showTooltip, Tooltip, TooltipView, ViewPlugin, ViewUpdate, WidgetType } from '@codemirror/view';
 import { collectPreamble, Edit, Node, parse, reparse } from '../typst/parse';
 import { assetsKey, currentNoteDir, defaultsKey, RenderResult, RenderStyle, renderBlock, renderMath } from '../typst/render';
 import { icons } from '../icons';
@@ -117,6 +117,39 @@ function selectOnClick(el: HTMLElement, view: EditorView, offset: number) {
   });
 }
 
+/**
+ * Typst reports inline equations shorter than they are drawn (by up to 0.7 ×
+ * leading above and below) so they do not push lines apart: fractions, limits
+ * and the outer rows of a multi-line equation stick out of the SVG. Sets
+ * `--ink-top` / `--ink-bottom` on `el` to how far, in px.
+ */
+function measureInk(el: HTMLElement, svg: SVGSVGElement) {
+  const { y, height } = svg.viewBox.baseVal;
+  if (!height) return;
+  const ink = svg.getBBox();
+  const scale = svg.getBoundingClientRect().height / height;
+  el.style.setProperty('--ink-top', `${Math.max(0, y - ink.y) * scale}px`);
+  el.style.setProperty('--ink-bottom', `${Math.max(0, ink.y + ink.height - y - height) * scale}px`);
+}
+
+/**
+ * The layout relies on the short box, so it stays as it is, and the hover
+ * highlight grows by how far the drawing sticks out. Measured on first hover,
+ * so rendering a note never waits for it.
+ */
+function fitHighlight(el: HTMLElement) {
+  let measured: SVGSVGElement | null = null;
+  // `mouseover`, not `mouseenter`: the SVG may arrive with the pointer already here.
+  el.addEventListener('mouseover', () => {
+    const svg = el.querySelector('svg');
+    if (!svg || svg === measured) return;
+    measured = svg;
+    measureInk(el, svg);
+  });
+}
+
+/** A display equation's source, with `index` numbered equations before it. */
+const numberedSource = (src: string, index: number) => `#counter(math.equation).update(${index})\n${src}`;
 /** The user's source, without the numbering prefix added for rendering. */
 const sourceOf = (src: string) => src.replace(/^#counter\(math\.equation\)\.update\(\d+\)\n/, '');
 
@@ -140,6 +173,7 @@ class MathWidget extends WidgetType {
     const render = () => (this.block ? renderBlock(this.src, currentStyle, this.preamble) : renderMath(this.src, currentStyle, this.preamble));
     fill(el, paintId(this.block ? 'block' : 'math', this.src, this.preamble, this.key), render, view, sourceOf(this.src));
     selectOnClick(el, view, this.block ? 0 : 1);
+    if (!this.display) fitHighlight(el);
     return el;
   }
   ignoreEvent() {
@@ -598,6 +632,11 @@ function firstNodeFrom(nodes: Node[], pos: number): number {
 
 type Span = [number, number];
 
+/** Whether [from, to) covers whole lines (ignoring surrounding whitespace and a label). */
+function ownsLines(doc: Text, from: number, to: number): boolean {
+  return doc.sliceString(doc.lineAt(from).from, from).trim() === '' && /^\s*(<[\p{L}\p{N}_:.-]+>)?\s*$/u.test(doc.sliceString(to, doc.lineAt(to).to));
+}
+
 /**
  * Whether a node can become a block widget (and so change the note's height):
  * rendered equations and code, and a running Python cell's live output.
@@ -632,11 +671,6 @@ function decorateRange(state: EditorState, an: Analysis, preamble: string, shown
   const touchesLines = (from: number, to: number) => {
     const [a, b] = lineSpan(from, to);
     return touches(a, b);
-  };
-  /** Whether [from, to) covers whole lines (ignoring surrounding whitespace). */
-  const ownsLines = (from: number, to: number) => {
-    const [a, b] = lineSpan(from, to);
-    return text.slice(a, from).trim() === '' && /^\s*(<[\p{L}\p{N}_:.-]+>)?\s*$/u.test(text.slice(to, b));
   };
   const eachLine = (from: number, to: number, f: (l: { from: number; number: number }, first: boolean, last: boolean) => void) => {
     const first = doc.lineAt(from).number;
@@ -724,8 +758,8 @@ function decorateRange(state: EditorState, an: Analysis, preamble: string, shown
       case 'math': {
         // Continue equation numbering across separately rendered snippets.
         if (nd.display) counted.push(nd.from);
-        const src = nd.display ? `#counter(math.equation).update(${equationIndex++})\n${text.slice(nd.from, nd.to)}` : text.slice(nd.from, nd.to);
-        const block = nd.display && ownsLines(nd.from, nd.to);
+        const src = nd.display ? numberedSource(text.slice(nd.from, nd.to), equationIndex++) : text.slice(nd.from, nd.to);
+        const block = nd.display && ownsLines(doc, nd.from, nd.to);
         const active = block ? touchesLines(nd.from, nd.to) : touches(nd.from, nd.to);
         if (!active) {
           if (block) {
@@ -854,6 +888,16 @@ interface Model {
   visible: Span | null;
 }
 const models = new WeakMap<DecorationSet, Model>();
+
+/** The equation `pos` is inside of (between its `$`s), if any. */
+export function mathAt(state: EditorState, pos: number): Extract<Node, { type: 'math' }> | null {
+  const nodes = models.get(state.field(livePreview))?.an.nodes ?? [];
+  for (let k = firstNodeFrom(nodes, pos) - 1; k >= 0; k--) {
+    const nd = nodes[k];
+    if (nd.type === 'math') return nd.to > pos ? nd : null;
+  }
+  return null;
+}
 
 /** Characters decorated around the viewport (or the cursor, before the view reports one). */
 const MARGIN = 10_000;
@@ -1164,6 +1208,139 @@ export const livePreview: StateField<DecorationSet> = StateField.define<Decorati
   },
   provide: (f) => [EditorView.decorations.from(f), previewView],
 });
+
+// ---------------------------------------------------------------- inline math preview
+
+/** The inline equation being edited, and its floating preview. */
+interface InlineEdit {
+  from: number;
+  to: number;
+  /** What to render: the source with its `$`s, and the rules it uses. */
+  src: string;
+  preamble: string;
+  id: string;
+  /** `create` is the same function for as long as the same equation is edited, so its view lives on. */
+  tooltip: Tooltip;
+}
+
+/** The inline equation whose source is shown because of the main selection, if any. */
+function inlineMathAtCursor(state: EditorState): Omit<InlineEdit, 'tooltip'> | null {
+  const model = models.get(state.field(livePreview));
+  if (!model) return null;
+  const { from, to } = state.selection.main;
+  const { nodes } = model.an;
+  for (let k = firstNodeFrom(nodes, from + 1) - 1; k >= 0; k--) {
+    const nd = nodes[k];
+    if (nd.type !== 'math') continue;
+    // Equations on their own lines have their preview in the text (see decorateRange).
+    if (nd.to < to || (nd.display && ownsLines(state.doc, nd.from, nd.to))) return null;
+    const text = state.sliceDoc(nd.from, nd.to);
+    const src = nd.display ? numberedSource(text, Math.max(0, model.counted.indexOf(nd.from))) : text;
+    return { from: nd.from, to: nd.to, src, preamble: model.preamble, id: paintId('math', src, model.preamble, styleKey()) };
+  }
+  return null;
+}
+
+/**
+ * The preview box. While the equation doesn't compile it keeps showing the
+ * last version that did; an error only shows when there is no such version.
+ */
+function inlinePreviewView(view: EditorView): TooltipView {
+  const dom = document.createElement('div');
+  dom.className = 'cb-math-tip cb-math-tip-empty';
+  let id = '';
+  let asked = 0; // renders asked for so far
+  let good = 0; // the one shown, if it succeeded
+  let blank = 0; // the last one with nothing between the `$`s
+  let makeRoom = true;
+  let cursorTop: number | null = null; // as of the last measure
+
+  const show = (res: RenderResult | null) => {
+    dom.classList.toggle('cb-math-tip-empty', !res);
+    dom.classList.toggle('cb-math-tip-error', !!res && 'error' in res);
+    dom.style.maxWidth = `${currentStyle.width}px`;
+    dom.style.removeProperty('--ink-top');
+    dom.style.removeProperty('--ink-bottom');
+    if (res && 'svg' in res) {
+      dom.innerHTML = res.svg;
+      const svg = dom.querySelector('svg');
+      if (svg && dom.isConnected) measureInk(dom, svg);
+    } else dom.textContent = res ? res.error : '';
+    makeRoom = true;
+  };
+  const refresh = (state: EditorState) => {
+    const edit = state.field(inlineMathPreview);
+    if (!edit || edit.id === id) return;
+    id = edit.id;
+    const n = ++asked;
+    if (/^\$\s*\$$/.test(sourceOf(edit.src))) {
+      good = 0;
+      blank = n;
+      return show(null);
+    }
+    const done = (res: RenderResult) => {
+      if ('svg' in res) {
+        // Also when the source has changed since: it is the last version that compiled.
+        if (n < good || n < blank) return;
+        good = n;
+        show(res);
+      } else if (!good && n === asked) show(res);
+    };
+    const ready = painted.get(id);
+    if (ready) return done(ready);
+    const started = id;
+    void renderMath(edit.src, currentStyle, edit.preamble).then((res) => {
+      remember(started, res);
+      if (dom.isConnected) done(res);
+    });
+  };
+  return {
+    dom,
+    resize: false,
+    mount: () => refresh(view.state),
+    update(u) {
+      if (u.docChanged || u.selectionSet) makeRoom = true;
+      refresh(u.state);
+    },
+    /** The whole equation, so the preview is below its last row. */
+    getCoords() {
+      const edit = view.state.field(inlineMathPreview);
+      const a = edit && view.coordsAtPos(edit.from, 1);
+      const b = edit && view.coordsAtPos(edit.to, -1);
+      cursorTop = view.coordsAtPos(view.state.selection.main.head)?.top ?? null;
+      if (!a || !b) return a || b || { left: 0, right: 0, top: -1e4, bottom: -1e4 };
+      const wrapped = b.top >= a.bottom;
+      const content = view.contentDOM;
+      const left = wrapped ? content.getBoundingClientRect().left + parseFloat(getComputedStyle(content).paddingLeft) : a.left;
+      return { left, right: Math.max(left, b.right), top: a.top, bottom: b.bottom };
+    },
+    /** On the last visible lines, scroll to make room below rather than flip above or get cut off. */
+    positioned() {
+      if (!makeRoom || dom.classList.contains('cb-math-tip-empty')) return;
+      makeRoom = false;
+      const scroller = view.scrollDOM.getBoundingClientRect();
+      const missing = dom.getBoundingClientRect().bottom + 8 - scroller.bottom;
+      if (missing > 0 && cursorTop !== null) view.scrollDOM.scrollTop += Math.min(missing, Math.max(0, cursorTop - scroller.top));
+    },
+  };
+}
+
+/** Live preview below an inline equation while the cursor is in it. */
+export const inlineMathPreview: StateField<InlineEdit | null> = StateField.define<InlineEdit | null>({
+  create: (state) => nextInlineEdit(null, state, null),
+  update: (value, tr) => nextInlineEdit(value, tr.state, tr),
+  provide: (f) => showTooltip.from(f, (edit) => edit?.tooltip ?? null),
+});
+
+function nextInlineEdit(prev: InlineEdit | null, state: EditorState, tr: Transaction | null): InlineEdit | null {
+  const edit = inlineMathAtCursor(state);
+  if (!edit) return null;
+  const same = prev && tr && tr.changes.mapPos(prev.from, 1) === edit.from;
+  if (same && prev.from === edit.from && prev.to === edit.to && prev.id === edit.id) return prev;
+  // A new `create` gives another equation a preview of its own.
+  const create = same ? prev.tooltip.create : (view: EditorView) => inlinePreviewView(view);
+  return { ...edit, tooltip: { pos: edit.from, above: false, strictSide: true, create } };
+}
 
 /** Cmd/Ctrl-click opens links. */
 export const linkClick = EditorView.domEventHandlers({

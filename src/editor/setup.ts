@@ -4,7 +4,8 @@ import { EditorView, keymap, drawSelection, dropCursor, highlightSpecialChars, p
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { search, searchKeymap, highlightSelectionMatches } from '@codemirror/search';
-import { livePreview, linkClick } from './livePreview';
+import { inlineMathPreview, livePreview, linkClick } from './livePreview';
+import { mathEditing } from './math';
 import { runAllCommand, runCellCommand, runs } from '../python/status';
 
 /** Wrap the selection in a marker (`*bold*`), or unwrap it if already wrapped. */
@@ -64,6 +65,7 @@ export function editorExtensions(onChange: (state: EditorState, docChanged: bool
     drawSelection(),
     dropCursor(),
     highlightSpecialChars(),
+    mathEditing,
     closeBrackets(),
     search({ top: true }),
     highlightSelectionMatches(),
@@ -85,6 +87,7 @@ export function editorExtensions(onChange: (state: EditorState, docChanged: bool
     ]),
     runs,
     livePreview,
+    inlineMathPreview,
     linkClick,
     EditorView.updateListener.of((u) => {
       if (u.docChanged || u.selectionSet) onChange(u.state, u.docChanged);

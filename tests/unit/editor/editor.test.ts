@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
 
@@ -13,6 +13,8 @@ vi.mock('../../../src/typst/render', () => ({
 }));
 
 const { editorExtensions } = await import('../../../src/editor/setup');
+const { renderMath } = await import('../../../src/typst/render');
+const { parse } = await import('../../../src/typst/parse');
 const { livePreview, outline } = await import('../../../src/editor/livePreview');
 
 let view: EditorView | null = null;
@@ -83,6 +85,132 @@ describe('outline', () => {
       [3, 'Three'],
     ]);
     expect(o[1].pos).toBe(doc.indexOf('== Two'));
+  });
+});
+
+describe('line breaks in math', () => {
+  /** Type into `doc` at its `|` (Enter and Backspace as keys, the rest as text). Returns the doc with `|` at the cursor. */
+  function typed(doc: string, ...input: string[]): string {
+    const at = doc.indexOf('|');
+    const v = make(doc.replace('|', ''), at);
+    for (const s of input) {
+      if (s === 'Enter' || s === 'Backspace') {
+        key(v, s);
+        continue;
+      }
+      const { from, to } = v.state.selection.main;
+      const insert = () => v.state.replaceSelection(s);
+      if (!v.state.facet(EditorView.inputHandler).some((h) => h(v, from, to, s, () => v.state.update(insert())))) v.dispatch(insert());
+    }
+    const { head } = v.state.selection.main;
+    return `${v.state.sliceDoc(0, head)}|${v.state.sliceDoc(head)}`;
+  }
+
+  it('a `\\` before the closing `$` does not turn the rest of the note into math', () => {
+    typed('$a|$\n\nText $x$ more', '\\');
+    const text = view!.state.doc.toString();
+    const maths = parse(text).filter((nd) => nd.type === 'math');
+    expect(maths.map((nd) => text.slice(nd.from, nd.to))).toEqual(['$a\\ $', '$x$']);
+  });
+
+  it.each([
+    ['new row', '$a |$', ['\\', 'Enter'], '$a \\\n|$'],
+    ['new row in a display equation', '$ a | $', ['\\', 'Enter', 'b'], '$ a \\\nb| $'],
+    ['indented row', '$\n  a | $', ['\\', 'Enter', 'b'], '$\n  a \\\n  b| $'],
+    ['escaped brace', '$a |$', ['\\', '{'], '$a \\{|$'],
+    ['escaped dollar', '$a |$', ['\\', '$'], '$a \\$|$'],
+    ['own space', '$a |$', ['\\', ' ', 'b'], '$a \\ b|$'],
+    ['two backslashes', '$a |$', ['\\', '\\'], '$a \\\\|$'],
+    ['backspace', '$a |$', ['\\', 'Backspace'], '$a |$'],
+    ['not at the end', '$a | b$', ['\\'], '$a \\| b$'],
+    ['outside math', 'a | $b$', ['\\'], 'a \\| $b$'],
+    ['right before an opening $', 'a |$b$', ['\\'], 'a \\|$b$'],
+    ['rows starting with a sign are not lists', '$ a \\\n+ b | $', ['\\', 'Enter'], '$ a \\\n+ b \\\n| $'],
+    ['nor is a lone sign', '$ a \\\n- | $', ['Enter'], '$ a \\\n- \n| $'],
+  ])('%s', (_name, doc, input, expected) => {
+    expect(typed(doc, ...input)).toBe(expected);
+  });
+});
+
+describe('preview of the inline equation being edited', () => {
+  const tip = () => document.querySelector<HTMLElement>('.cb-math-tip');
+  /** What the preview shows: the rendered source, an error, or null when there is none. */
+  const shown = () => {
+    const el = tip();
+    if (!el || el.classList.contains('cb-math-tip-empty')) return null;
+    return el.querySelector('svg')?.getAttribute('data-src') ?? el.textContent;
+  };
+  const settle = () => new Promise((r) => setTimeout(r));
+  /** Equations with `bad` in them do not compile. */
+  const compile = async (src: string) => (src.includes('bad') ? { error: `cannot compile ${src}` } : { svg: `<svg data-src="${src}"></svg>` });
+  const type = async (v: EditorView, from: number, to: number, insert: string) => {
+    v.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length } });
+    await settle();
+  };
+  beforeEach(() => void vi.mocked(renderMath).mockImplementation(compile));
+
+  it('shows while the cursor is in an inline equation only', async () => {
+    const v = make('ab $x1$ cd\n\n$ y $\n\nend', 5);
+    await settle();
+    expect(shown()).toBe('$x1$');
+    v.dispatch({ selection: { anchor: 0 } });
+    expect(tip()).toBeNull();
+    v.dispatch({ selection: { anchor: v.state.doc.toString().indexOf('y') } });
+    expect(tip()).toBeNull(); // has its preview in the text
+  });
+
+  it('keeps the last version that compiled', async () => {
+    const v = make('ab $x2$ cd', 6);
+    await settle();
+    await type(v, 6, 6, '+bad');
+    expect(shown()).toBe('$x2$');
+    await type(v, 0, 0, 'more ');
+    v.dispatch({ selection: { anchor: 10 } });
+    await type(v, 11, 15, '+y');
+    expect(v.state.doc.toString()).toBe('more ab $x2+y$ cd');
+    expect(shown()).toBe('$x2+y$');
+  });
+
+  it('shows the error when no version compiled yet, until one does', async () => {
+    const v = make('$bad3$ and $x3$', 1);
+    await settle();
+    expect(shown()).toBe('cannot compile $bad3$');
+    await type(v, 1, 4, 'z');
+    expect(shown()).toBe('$z3$');
+    await type(v, 1, 2, 'bad');
+    expect(shown()).toBe('$z3$');
+  });
+
+  it('does not carry a version over to another equation', async () => {
+    const v = make('$x4$ and $bad4$', 2);
+    await settle();
+    expect(shown()).toBe('$x4$');
+    v.dispatch({ selection: { anchor: 11 } });
+    await settle();
+    expect(shown()).toBe('cannot compile $bad4$');
+  });
+
+  it('is hidden for an empty equation', async () => {
+    const v = make('a $$ b', 3);
+    await settle();
+    expect(shown()).toBeNull();
+    await type(v, 3, 3, 'x5');
+    expect(shown()).toBe('$x5$');
+    await type(v, 3, 5, '');
+    expect(shown()).toBeNull();
+  });
+
+  it('a late result never replaces a newer one', async () => {
+    const waiting = new Map<string, () => void>();
+    vi.mocked(renderMath).mockImplementation((src) => new Promise((r) => waiting.set(src, () => void compile(src).then(r))));
+    const v = make('$x6$', 3);
+    await type(v, 3, 3, 'a');
+    await type(v, 4, 4, 'b');
+    for (const src of ['$x6a$', '$x6ab$', '$x6$']) {
+      waiting.get(src)!();
+      await settle();
+      expect(shown()).toBe(src === '$x6$' ? '$x6ab$' : src);
+    }
   });
 });
 
