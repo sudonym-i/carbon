@@ -7,6 +7,11 @@
 import { invoke } from '@tauri-apps/api/core';
 import { exists, mkdir, readFile, readTextFile, remove, rename, writeFile, writeTextFile } from '@tauri-apps/plugin-fs';
 
+export interface Listing {
+  files: string[];
+  folders: string[];
+}
+
 export interface Vault {
   readonly kind: 'folder' | 'file';
   /** Absolute folder the vault's relative paths resolve against. */
@@ -14,7 +19,7 @@ export interface Vault {
   readonly name: string;
   list(): Promise<string[]>;
   /** Notes plus every visible subfolder (so empty folders can be shown too). */
-  scan(): Promise<{ files: string[]; folders: string[] }>;
+  scan(): Promise<Listing>;
   read(path: string): Promise<string>;
   write(path: string, content: string): Promise<void>;
   /** Any file in the vault's folder (images and other attachments). */
@@ -32,6 +37,9 @@ export interface Vault {
 
 /** Same order as `localeCompare`, without setting up a collator per comparison. */
 const byName = new Intl.Collator().compare;
+
+/** A listing from the native side, which sends it in no particular order. */
+export const inOrder = ({ files, folders }: Listing): Listing => ({ files: files.sort(byName), folders: folders.sort(byName) });
 
 const sep = (p: string) => (p.includes('\\') && !p.includes('/') ? '\\' : '/');
 const trimEnd = (p: string) => (p.length > 1 ? p.replace(/[\\/]+$/, '') : p);
@@ -64,8 +72,7 @@ export class FolderVault implements Vault {
     return (await this.scan()).files;
   }
   async scan() {
-    const { files, folders } = await invoke<{ files: string[]; folders: string[] }>('scan_folder', { path: this.root });
-    return { files: files.sort(byName), folders: folders.sort(byName) };
+    return inOrder(await invoke<Listing>('scan_folder', { path: this.root }));
   }
   read(path: string) {
     return readTextFile(this.abs(path));

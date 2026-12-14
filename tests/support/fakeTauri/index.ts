@@ -24,7 +24,7 @@ export interface FakeTauri {
   kernel: FakeKernels;
   /** Answers for the next `open()` dialogs, in order; `null` = cancelled. Empty queue = cancelled. */
   dialog: { open: (string | string[] | null)[]; save: (string | null)[]; asked: { kind: 'open' | 'save'; options: unknown }[] };
-  /** Paths the OS "opened" the app with (`take_opened_paths`). */
+  /** Paths the OS "opened" the app with (`boot`, `take_opened_paths`). */
   openedPaths: string[];
   /** URLs / paths sent to the opener plugin. */
   opened: { cmd: string; args: unknown }[];
@@ -109,10 +109,6 @@ export function createFakeTauri(win: any): FakeTauri {
         case 'stat':
         case 'lstat':
           return fs.stat(path);
-        case 'watch': {
-          const channel = args.onEvent;
-          return fs.watch(args.paths, !!args.options?.recursive, args.options?.delayMs ?? 2000, (e) => sendToChannel(channel, e));
-        }
       }
     }
     switch (cmd) {
@@ -161,6 +157,21 @@ export function createFakeTauri(win: any): FakeTauri {
         return null;
       case 'scan_folder':
         return fs.scan(args.path);
+      case 'watch_path': {
+        const channel = args.onChange;
+        return fs.watch([args.path], args.recursive, args.delayMs, (e) => sendToChannel(channel, [e]));
+      }
+      case 'boot': {
+        const opened = fake.openedPaths.map((path) => ({ path, kind: fs.isDir(path) ? 'folder' : 'file' }));
+        fake.openedPaths = [];
+        const last = args.last;
+        if (opened.length || !last || !fs.exists(last.path)) return { opened, last: null };
+        const text = (path: string) => (fs.exists(path) ? fs.readText(path) : null);
+        if (last.kind === 'file') return { opened, last: { listing: null, settings: null, note: { path: last.path.split('/').pop(), text: text(last.path) } } };
+        const listing = fs.scan(last.path);
+        const note = last.notes.find((n: string) => listing.files.includes(n));
+        return { opened, last: { listing, settings: text(`${last.path}/.carbon/typst.json`), note: note ? { path: note, text: text(`${last.path}/${note}`) } : null } };
+      }
       case 'take_opened_paths': {
         const p = fake.openedPaths;
         fake.openedPaths = [];

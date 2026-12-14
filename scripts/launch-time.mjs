@@ -13,13 +13,14 @@
  * "page" is when the webview starts loading Carbon; what comes before is
  * process and webview startup, which Carbon has little say in.
  */
-import { spawn } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const root = new URL('../', import.meta.url).pathname;
 const bin = process.env.CARBON_BIN ?? join(root, 'src-tauri/target/release/bundle/macos/Carbon Perf.app/Contents/MacOS/carbon');
+const bundle = bin.replace(/\/Contents\/MacOS\/.*$/, '');
 const made = process.argv[2] ? null : mkdtempSync(join(tmpdir(), 'carbon-launch-'));
 if (made) {
   const math = Array.from({ length: 30 }, (_, i) => `== Part ${i}\n\nWe know $a_${i} = b^2 + c$ holds.\n\n$ integral_0^${i} f(x) dif x = sum_(j=1)^${i + 2} j^2 $\n`).join('\n');
@@ -42,22 +43,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function launch(i) {
   const log = join(tmpdir(), `carbon-launch-${process.pid}-${i}.json`);
   rmSync(log, { force: true });
-  const app = spawn(bin, i ? [] : [target], { env: { ...process.env, CARBON_LAUNCH_LOG: log }, stdio: 'ignore' });
+  // Through LaunchServices, which brings the window to the front: WebKit
+  // suspends a covered one, and it never paints.
+  execFileSync('open', ['-n', '--env', `CARBON_LAUNCH_LOG=${log}`, bundle, ...(i ? [] : ['--args', target])]);
   try {
-    for (let waited = 0; waited < 30_000; waited += 50) {
+    for (let waited = 0; waited < 10_000; waited += 50) {
       await sleep(50);
       if (existsSync(log)) return (await sleep(20), JSON.parse(readFileSync(log, 'utf8')));
     }
-    throw new Error('the app reported no milestones within 30 s');
+    return null;
   } finally {
-    app.kill();
+    spawnSync('pkill', ['-f', bin]); // only this build: matched by its full path
     rmSync(log, { force: true });
     await sleep(300);
   }
 }
 
 const samples = [];
-for (let i = 0; i <= runs; i++) samples.push(await launch(i));
+for (let i = 0, failed = 0; i <= runs; ) {
+  const s = await launch(i);
+  if (s) samples[i++] = s;
+  else if (++failed > 5) throw new Error('the app keeps reporting no milestones: is the screen locked, or its window covered?');
+}
 if (made) rmSync(made, { recursive: true, force: true });
 const [first, ...warm] = samples;
 const metric = (xs) => {

@@ -1,5 +1,7 @@
+mod boot;
 mod kernel;
 mod scan;
+mod watch;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -13,9 +15,15 @@ use tauri_plugin_opener::OpenerExt;
 #[derive(Default)]
 struct PendingOpens(Mutex<Vec<String>>);
 
+impl PendingOpens {
+  fn take(&self) -> Vec<String> {
+    std::mem::take(&mut *self.0.lock().unwrap())
+  }
+}
+
 #[tauri::command]
 fn take_opened_paths(pending: tauri::State<PendingOpens>) -> Vec<String> {
-  std::mem::take(&mut *pending.0.lock().unwrap())
+  pending.take()
 }
 
 /// When the process started, for launch timing.
@@ -82,7 +90,9 @@ pub fn run() {
       launch_milestones,
       take_opened_paths,
       open_folder,
+      boot::boot,
       scan::scan_folder,
+      watch::watch_path,
       kernel::python_check,
       kernel::pip_run,
       kernel::pip_list,

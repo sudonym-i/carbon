@@ -10,7 +10,7 @@ use tauri_plugin_fs::FsExt;
 #[derive(Serialize, Default, Debug, PartialEq)]
 pub struct Listing {
   /// `.typ` files, relative to the folder, with `/` separators.
-  files: Vec<String>,
+  pub files: Vec<String>,
   /// Every visible subfolder, including ones without notes.
   folders: Vec<String>,
 }
@@ -24,7 +24,7 @@ pub fn scan_folder(app: tauri::AppHandle, path: String) -> Result<Listing, Strin
   scan(Path::new(&path), &|p| scope.is_allowed(p))
 }
 
-fn scan(root: &Path, allowed: &dyn Fn(&Path) -> bool) -> Result<Listing, String> {
+pub fn scan(root: &Path, allowed: &dyn Fn(&Path) -> bool) -> Result<Listing, String> {
   let mut out = Listing::default();
   let mut todo: Vec<(PathBuf, String)> = vec![(root.to_path_buf(), String::new())];
   while let Some((dir, prefix)) = todo.pop() {
