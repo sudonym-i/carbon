@@ -1,6 +1,7 @@
 /** Opening, creating, renaming and deleting notes; autosave; watching the folder. */
 import { EditorState, type TransactionSpec } from '@codemirror/state';
 import { watch, type UnwatchFn, type WatchEvent } from '@tauri-apps/plugin-fs';
+import { inCurrentStyle, measureStyle } from '../editor/livePreview';
 import { editorExtensions } from '../editor/setup';
 import { imagePaste } from './images';
 import { milestonePainted } from './launch';
@@ -148,12 +149,11 @@ async function show(path: string | null) {
     return;
   }
   let state = states.get(path);
-  if (!state) {
-    const text = await requireVault().read(path);
-    known.set(path, text);
-    state = newState(text);
-    states.set(path, state);
-  }
+  let text: string | undefined;
+  if (!state) known.set(path, (text = await requireVault().read(path)));
+  measureStyle(view());
+  state = state ? inCurrentStyle(state) : newState(text!);
+  states.set(path, state);
   store.set(vaultKey('last'), path);
   // Before setState: widgets render right away and resolve images against it.
   setNoteDir(dirOf(path));

@@ -6,7 +6,7 @@
  */
 import { save } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
-import { readRenderStyle, refreshRender } from '../editor/livePreview';
+import { catchUpStyle, readRenderStyle, refreshRender } from '../editor/livePreview';
 import { icons } from '../icons';
 import { assetsKey, currentNoteDir, defaultsKey, exportPdf, renderPages, type RenderResult } from '../typst/render';
 import { Template, templateById, templatePreamble, templates } from '../typst/templates';
@@ -475,6 +475,7 @@ export function initReading() {
       // Hidden pages would stay in the document while the user edits.
       clearReading();
       closePicker();
+      catchUpStyle(view());
       view().focus();
     }
   });
@@ -493,13 +494,13 @@ export function initReading() {
     }
   });
 
-  // Cached editor states may hold widgets rendered with an older style.
+  // The compiled preview is kept: coming back to an unchanged note shows it at once.
   current.subscribe((path) => {
     closePicker();
     clearReading();
     loadTemplate(path);
-    if (path) refreshStyle();
-    else reading.set(false);
+    if (!path) reading.set(false);
+    else if (reading.get()) renderReading();
   });
   vault.subscribe(() => loadTemplate(current.get()));
 }

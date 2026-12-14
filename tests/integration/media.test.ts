@@ -55,6 +55,27 @@ describe('export', () => {
   });
 });
 
+describe('page preview', () => {
+  it('coming back to an unchanged note does not compile its preview again', async () => {
+    const app = await bootApp({ folder: '/n', files: { '/n/a.typ': '= A', '/n/b.typ': '= B' } });
+    const render = (await import('../../src/typst/render')) as any;
+    const { toggleReading } = await import('../../src/app/reading');
+    const shown = () => until(() => document.querySelector('.reading-count')!.textContent, { message: 'preview' });
+    toggleReading();
+    await shown();
+    toggleReading();
+    await app.notes.openNote('b.typ');
+    await app.notes.openNote('a.typ');
+    toggleReading();
+    await shown();
+    expect(render.renderPages).toHaveBeenCalledTimes(1);
+    toggleReading();
+    app.type('more');
+    toggleReading();
+    await until(() => render.renderPages.mock.calls.length === 2, { message: 'recompile' });
+  });
+});
+
 describe('folder Typst settings', () => {
   it('loads .carbon/typst.json and applies it to rendering', async () => {
     const settings = { values: { 'text.font': 'Libertinus Serif' }, custom: '#show heading: smallcaps' };

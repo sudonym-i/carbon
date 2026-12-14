@@ -27,10 +27,12 @@ export const refreshRender = StateEffect.define<RenderStyle>();
 
 export function readRenderStyle(view: EditorView): RenderStyle {
   const cs = getComputedStyle(view.contentDOM);
+  // Hidden (behind the page preview), the editor has no width: keep the last one.
+  const width = view.contentDOM.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
   return {
     color: toHex(cs.color),
     size: parseFloat(cs.fontSize) || 16,
-    width: view.contentDOM.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) || 700,
+    width: width > 0 ? width : currentStyle.width,
   };
 }
 
@@ -1210,6 +1212,27 @@ export const livePreview: StateField<DecorationSet> = StateField.define<Decorati
   },
   provide: (f) => [EditorView.decorations.from(f), previewView],
 });
+
+/** Measure the editor's style for the states built next, without touching the one showing. */
+export function measureStyle(view: EditorView) {
+  currentStyle = readRenderStyle(view);
+}
+
+/**
+ * `state` with its widgets in the current style. A note's kept state may have
+ * been built in another one (theme, size, width, folder settings); bringing it
+ * up to date before it is shown means its widgets are built, and compile, once.
+ */
+export function inCurrentStyle(state: EditorState): EditorState {
+  if (models.get(state.field(livePreview))?.key === styleKey()) return state;
+  return state.update({ effects: refreshRender.of(currentStyle) }).state;
+}
+
+/** Re-render the note on screen if the editor's style changed while it was hidden. */
+export function catchUpStyle(view: EditorView) {
+  measureStyle(view);
+  if (models.get(view.state.field(livePreview, false) ?? Decoration.none)?.key !== styleKey()) view.dispatch({ effects: refreshRender.of(currentStyle) });
+}
 
 // ---------------------------------------------------------------- inline math preview
 

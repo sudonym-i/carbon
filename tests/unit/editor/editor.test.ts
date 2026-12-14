@@ -15,7 +15,7 @@ vi.mock('../../../src/typst/render', () => ({
 const { editorExtensions } = await import('../../../src/editor/setup');
 const { renderMath } = await import('../../../src/typst/render');
 const { parse } = await import('../../../src/typst/parse');
-const { livePreview, outline } = await import('../../../src/editor/livePreview');
+const { inCurrentStyle, livePreview, outline, refreshRender } = await import('../../../src/editor/livePreview');
 
 let view: EditorView | null = null;
 afterEach(() => {
@@ -260,5 +260,20 @@ describe('markup toggles', () => {
     key(v, 'b', mod);
     expect(v.state.doc.toString()).toBe('a**b');
     expect(v.state.selection.main.head).toBe(2);
+  });
+});
+
+describe('render style of kept notes', () => {
+  it('a kept state is brought up to date only when the style changed', () => {
+    const kept = EditorState.create({ doc: 'x $a$ y\n\nz', selection: { anchor: 9 }, extensions: editorExtensions(() => {}) });
+    expect(inCurrentStyle(kept)).toBe(kept);
+    const v = make('other');
+    v.dispatch({ effects: refreshRender.of({ color: '#123456', size: 20, width: 500 }) });
+    const updated = inCurrentStyle(kept);
+    expect(updated).not.toBe(kept);
+    expect(inCurrentStyle(updated)).toBe(updated);
+    vi.mocked(renderMath).mockClear();
+    v.setState(updated);
+    expect(vi.mocked(renderMath).mock.calls.map((c) => c[1].color)).toEqual(['#123456']);
   });
 });
