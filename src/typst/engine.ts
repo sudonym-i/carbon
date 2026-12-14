@@ -108,7 +108,7 @@ export function cleanSvg(svg: string): string {
     .replace(/(\d)\.000(?=[^\d])/g, '$1');
 }
 
-function errorMessage(e: unknown): string {
+export function errorMessage(e: unknown): string {
   const raw = e instanceof Error ? e.message : String(e);
   // Diagnostics come back as a debug-printed Rust struct; pull out the messages.
   const msgs = [...raw.matchAll(/message: "((?:[^"\\]|\\.)*)"/g)].map((m) => m[1].replace(/\\"/g, '"'));
@@ -132,7 +132,8 @@ export interface CompileRequest {
 
 export type CompileResult = { svg: string } | { pdf: Uint8Array } | { error: string };
 
-const ROOT = '/vault';
+/** Where vault files are in the compiler's file system. */
+export const ROOT = '/vault';
 let mainSeq = 0;
 
 /** Start the compiler and renderer; rejects when they cannot load. */

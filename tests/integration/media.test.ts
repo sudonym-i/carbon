@@ -56,23 +56,22 @@ describe('export', () => {
 });
 
 describe('page preview', () => {
-  it('coming back to an unchanged note does not compile its preview again', async () => {
-    const app = await bootApp({ folder: '/n', files: { '/n/a.typ': '= A', '/n/b.typ': '= B' } });
+  it('compiles once per version of the note, whatever else is refreshed', async () => {
+    const app = await bootApp({ folder: '/n', files: { '/n/a.typ': '= A' } });
     const render = (await import('../../src/typst/render')) as any;
-    const { toggleReading } = await import('../../src/app/reading');
-    const shown = () => until(() => document.querySelector('.reading-count')!.textContent, { message: 'preview' });
+    const { refreshStyle, toggleReading } = await import('../../src/app/reading');
     toggleReading();
-    await shown();
-    toggleReading();
-    await app.notes.openNote('b.typ');
-    await app.notes.openNote('a.typ');
-    toggleReading();
-    await shown();
-    expect(render.renderPages).toHaveBeenCalledTimes(1);
-    toggleReading();
+    await until(() => document.querySelector('.paper svg'), { message: 'page' });
+    const sheet = document.querySelector('.paper');
+    refreshStyle();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(render.openPages).toHaveBeenCalledTimes(1);
+    // An update keeps the sheets (and so the scroll position) in place.
     app.type('more');
-    toggleReading();
-    await until(() => render.renderPages.mock.calls.length === 2, { message: 'recompile' });
+    refreshStyle();
+    await until(() => decodeURIComponent(document.querySelector('.paper svg')!.getAttribute('data-src')!).includes('more'), { message: 'update' });
+    expect(document.querySelector('.paper')).toBe(sheet);
+    expect(render.openPages).toHaveBeenCalledTimes(2);
   });
 });
 

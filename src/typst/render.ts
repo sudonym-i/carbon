@@ -1,6 +1,6 @@
 /**
  * Typst rendering for the app: small snippets (equations, tables, figures…) to
- * SVG for inline display, and whole documents to SVG (page preview) / PDF.
+ * SVG for inline display, and whole documents to pages (preview) or PDF.
  *
  * The compiler (engine.ts) runs in a Web Worker, so compiling never blocks the
  * UI. This side keeps the render cache, reads vault files for the compiler and
@@ -9,6 +9,7 @@
  */
 import type { CompileRequest, CompileResult } from './engine';
 import type { EngineCall, EngineReply, EngineRequest } from './engine.worker';
+import type { OpenDocument, PageSvgs, PagesRequest } from './pages';
 import { openSaved, savedSvg, saveSvg } from './saved';
 
 export { bundledFonts } from './fonts';
@@ -124,6 +125,9 @@ interface Engine {
   /** Settles when the compiler has loaded (or failed to). */
   loaded: Promise<unknown>;
   compile(req: CompileRequest): Promise<CompileResult>;
+  preview(req: PagesRequest): Promise<OpenDocument | { error: string }>;
+  pages(doc: number, pages: number[]): Promise<PageSvgs | null>;
+  thumb(req: PagesRequest): Promise<RenderResult>;
   map(path: string, bytes: Uint8Array): Promise<void>;
   unmap(path: string): Promise<void>;
 }
@@ -137,10 +141,11 @@ let current: Engine | null = null;
 let noWorker = typeof Worker === 'undefined' || typeof window === 'undefined';
 
 function inProcessEngine(): Engine {
-  const engine = import('./engine');
+  const engine = Promise.all([import('./engine'), import('./pages')]).then(([e, p]) => ({ ...e, ...p }));
+  type All = Awaited<typeof engine>;
   // typst.ts keeps one shared compiler: one call at a time, in order.
   let chain: Promise<unknown> = engine;
-  const serial = <T>(fn: (e: typeof import('./engine')) => Promise<T>): Promise<T> => {
+  const serial = <T>(fn: (e: All) => T | Promise<T>): Promise<T> => {
     const run = chain.then(() => engine.then(fn));
     chain = run.catch(() => undefined);
     return run;
@@ -148,8 +153,11 @@ function inProcessEngine(): Engine {
   return {
     loaded: engine.then((e) => e.ready()).catch(() => undefined),
     compile: (req) => serial((e) => e.compile(req)),
-    map: (path, bytes) => serial((e) => e.mapFile(path, bytes)),
-    unmap: (path) => serial((e) => e.unmapFile(path)),
+    preview: (req) => serial((e) => e.openDocument(req)),
+    pages: (doc, pages) => serial((e) => e.renderPages(doc, pages)),
+    thumb: (req) => serial((e) => e.firstPage(req)),
+    map: (path, bytes) => serial((e) => (e.documentOutdated(), e.mapFile(path, bytes))),
+    unmap: (path) => serial((e) => (e.documentOutdated(), e.unmapFile(path))),
   };
 }
 
@@ -165,6 +173,9 @@ function workerEngine(): Engine {
       if (!(e instanceof EngineLost)) lost(String(e));
     }),
     compile: (req) => call({ op: 'compile', req }),
+    preview: (req) => call({ op: 'preview', req }),
+    pages: (doc, pages) => call({ op: 'pages', doc, pages }),
+    thumb: (req) => call({ op: 'thumb', req }),
     map: (path, bytes) => call({ op: 'map', path, bytes }),
     unmap: (path) => call({ op: 'unmap', path }),
   };
@@ -217,18 +228,20 @@ export function warmUp() {
   engine();
 }
 
-/** Load the files `mainContent` uses, then compile it (again on a fresh engine if the worker stopped). */
-async function compileWith(req: CompileRequest): Promise<CompileResult> {
+/** Load the files `mainContent` uses, then run a job on it (again on a fresh engine if the worker stopped). */
+async function onEngine<T>({ mainContent, dir }: { mainContent: string; dir?: string }, run: (e: Engine) => Promise<T>): Promise<T | { error: string }> {
   for (;;) {
     const e = engine();
     try {
-      if (req.dir !== undefined) await loadAssets(e, req.mainContent, req.dir);
-      return await e.compile(req);
+      if (dir !== undefined) await loadAssets(e, mainContent, dir);
+      return await run(e);
     } catch (err) {
       if (!(err instanceof EngineLost)) return { error: err instanceof Error ? err.message : String(err) };
     }
   }
 }
+
+const compileWith = (req: CompileRequest): Promise<CompileResult> => onEngine(req, (e) => e.compile(req));
 
 // ---------------------------------------------------------------- scheduling
 
@@ -401,15 +414,26 @@ function exportSource(src: string, templateCode: string): string {
   return [SPACING_RULES, templateCode, defaults.export, src].filter(Boolean).join('\n');
 }
 
+/** Everything the exported document depends on, as a key: two equal ones look the same. */
+export const documentKey = (src: string, templateCode: string): string => `${noteDir}|${assetsVersion}|${exportSource(src, templateCode)}`;
+
 /**
- * Render the exported document's pages as SVG, for the page preview. A
- * render of the same note and template still waiting in the queue is replaced
- * by this one, and resolves with its result.
+ * Compile the exported document for the page preview, and render the pages
+ * in `want`. `renderPages` gives the others. A preview still waiting in the
+ * queue is replaced by this one, and resolves with its result.
  */
-export function renderPages(src: string, templateCode: string): Promise<RenderResult> {
-  const main = exportSource(src, templateCode);
-  const dir = noteDir;
-  return schedule('document', async () => asRender(await compileWith({ format: 'svg', mainContent: main, dir })), `pages|${dir}|${templateCode}`);
+export function openPages(src: string, templateCode: string, want: number[]): Promise<OpenDocument | { error: string }> {
+  const req = { mainContent: exportSource(src, templateCode), dir: noteDir, want };
+  return schedule('document', () => onEngine(req, (e) => e.preview(req)), 'preview');
+}
+
+/** More pages of a document opened before; null when it is no longer open. */
+export const renderPages = (doc: number, pages: number[]): Promise<PageSvgs | null> => engine().pages(doc, pages).catch(() => null);
+
+/** The exported document's first page as one SVG (template thumbnails). */
+export function renderFirstPage(src: string, templateCode: string): Promise<RenderResult> {
+  const req = { mainContent: exportSource(src, templateCode), dir: noteDir, want: [0] };
+  return schedule('document', () => onEngine(req, (e) => e.thumb(req)));
 }
 
 /** Compile the document to PDF with the given template preamble. */

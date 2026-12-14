@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as render from '../../src/typst/render';
 import { templatePreamble, templates } from '../../src/typst/templates';
+import type { OpenDocument } from '../../src/typst/pages';
 import { emptySettings, toPreamble } from '../../src/typst/settings';
 import { note } from '../support/corpus';
 
@@ -93,15 +94,15 @@ describe('real Typst compiler', () => {
   it('editor snippets go before queued page renders, and a newer page render replaces a queued one', async () => {
     const done: string[] = [];
     const track = <T>(name: string, p: Promise<T>) => p.then((r) => (done.push(name), r));
-    const first = track('pages 1', render.renderPages('= One', ''));
-    const second = track('pages 2', render.renderPages('= Two', ''));
-    const third = track('pages 3', render.renderPages('= Three', ''));
+    const first = track('pages 1', render.openPages('= One', '', [0]));
+    const second = track('pages 2', render.openPages('= Two', '', [0]));
+    const third = track('pages 3', render.openPages('= Three', '', [0]));
     const math = track('math', render.renderMath('$q_1$', style, ''));
     const [, r2, r3] = await Promise.all([first, second, third, math]);
     // Page render 1 was already running; the snippet jumped the queue; 2 never ran.
     expect(done.slice(0, 2)).toEqual(['pages 1', 'math']);
     expect(r2).toBe(r3);
-    expect(svgOf(r3)).toMatch(/^<svg/);
+    expect((r3 as OpenDocument).svgs[0]).toMatch(/^<svg/);
   });
 
   it('caches identical snippets', async () => {
@@ -149,7 +150,7 @@ describe('real Typst compiler', () => {
   });
 
   it('the perf corpus is valid Typst', async () => {
-    const r = await render.renderPages(note(5_000), '');
+    const r = await render.openPages(note(5_000), '', [0]);
     expect('error' in r ? r.error : '').toBe('');
   });
 
@@ -165,7 +166,7 @@ describe('real Typst compiler', () => {
   // The showcase uses Python outputs / images; give it an empty loader.
   it.each(templates.map((t) => [t.id, t] as const))('examples/showcase.typ renders with the %s template', async (_id, t) => {
     render.setAssetLoader(async () => PNG);
-    const r = await render.renderPages(showcase, templatePreamble(t, 'showcase'));
+    const r = await render.openPages(showcase, templatePreamble(t, 'showcase'), []);
     render.setAssetLoader(null);
     expect('error' in r ? r.error : '').toBe('');
   });
