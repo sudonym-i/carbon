@@ -22,9 +22,11 @@ vi.mock('/src/typst/render.ts', async () => {
     currentNoteDir: () => noteDir,
     invalidateAsset: vi.fn(() => false),
     assetsKey: () => assetsVersion,
+    renderedBefore: () => undefined,
     renderMath: vi.fn(async (src: string) => svg(src)),
     renderBlock: vi.fn(async (src: string) => svg(src)),
     renderPages: vi.fn(async (src: string) => svg(src)),
+    compilerWorks: vi.fn(async () => true),
     checkTypst: vi.fn(async () => ({ svg: '' })),
     exportPdf: vi.fn(async () => new TextEncoder().encode('%PDF-1.7 fake')),
   };

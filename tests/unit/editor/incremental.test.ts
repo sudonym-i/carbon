@@ -13,6 +13,7 @@ vi.mock('../../../src/typst/render', () => ({
   assetsKey: () => 0,
   defaultsKey: () => 0,
   currentNoteDir: () => '',
+  renderedBefore: () => undefined,
   renderMath: async () => ({ svg: '<svg></svg>' }),
   renderBlock: async () => ({ svg: '<svg></svg>' }),
 }));

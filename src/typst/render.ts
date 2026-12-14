@@ -9,6 +9,7 @@
  */
 import type { CompileRequest, CompileResult } from './engine';
 import type { EngineCall, EngineReply, EngineRequest } from './engine.worker';
+import { openSaved, savedSvg, saveSvg } from './saved';
 
 export { bundledFonts } from './fonts';
 
@@ -120,6 +121,8 @@ export const assetsKey = () => assetsVersion;
 // ---------------------------------------------------------------- engine
 
 interface Engine {
+  /** Settles when the compiler has loaded (or failed to). */
+  loaded: Promise<unknown>;
   compile(req: CompileRequest): Promise<CompileResult>;
   map(path: string, bytes: Uint8Array): Promise<void>;
   unmap(path: string): Promise<void>;
@@ -143,6 +146,7 @@ function inProcessEngine(): Engine {
     return run;
   };
   return {
+    loaded: engine.then((e) => e.ready()).catch(() => undefined),
     compile: (req) => serial((e) => e.compile(req)),
     map: (path, bytes) => serial((e) => e.mapFile(path, bytes)),
     unmap: (path) => serial((e) => e.unmapFile(path)),
@@ -155,6 +159,11 @@ function workerEngine(): Engine {
   let next = 0;
   let answered = false;
   const api: Engine = {
+    // Load the compiler right away; if it cannot load in a worker (a webview
+    // without module workers or wasm there), compile on this thread instead.
+    loaded: call({ op: 'init' }).catch((e) => {
+      if (!(e instanceof EngineLost)) lost(String(e));
+    }),
     compile: (req) => call({ op: 'compile', req }),
     map: (path, bytes) => call({ op: 'map', path, bytes }),
     unmap: (path) => call({ op: 'unmap', path }),
@@ -187,11 +196,6 @@ function workerEngine(): Engine {
     e.preventDefault();
     lost(e.message);
   };
-  // Load the compiler right away; if it cannot load in a worker (a webview
-  // without module workers or wasm there), compile on this thread instead.
-  call({ op: 'init' }).catch((e) => {
-    if (!(e instanceof EngineLost)) lost(String(e));
-  });
   return api;
 }
 
@@ -207,8 +211,11 @@ function engine(): Engine {
   return current;
 }
 
-/** Start loading the compiler, so it is ready when the first render asks for it. */
-export const warmUp = () => void engine();
+/** Start loading the compiler and what earlier launches rendered, so they are ready for the first render. */
+export function warmUp() {
+  void openSaved();
+  engine();
+}
 
 /** Load the files `mainContent` uses, then compile it (again on a fresh engine if the worker stopped). */
 async function compileWith(req: CompileRequest): Promise<CompileResult> {
@@ -336,15 +343,22 @@ if (typeof document !== 'undefined' && !document.getElementById('carbon-typst-cs
   document.head.append(style);
 }
 
-function compileSvg(key: string, mainContent: string): Promise<RenderResult> {
+function compileSvg(rules: string, src: string): Promise<RenderResult> {
   const dir = noteDir;
-  key = `${dir}|${key}`;
+  const mainContent = `${rules}\n${src}`;
+  const key = `${dir}|${mainContent}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const p = schedule('interactive', async (): Promise<RenderResult> => {
+    // At launch, look at what is kept before compiling, but only for as long
+    // as the compiler needs to load anyway.
+    await Promise.race([openSaved(), engine().loaded]);
+    const saved = savedSvg(rules, src);
+    if (saved !== undefined) return { svg: saved };
     const r = asRender(await compileWith({ format: 'svg', mainContent, dir }));
+    if ('svg' in r) saveSvg(rules, src, r.svg);
     // Errors are not cached: the error may be a file that appears later.
-    if ('error' in r && cache.get(key) === p) cache.delete(key);
+    else if (cache.get(key) === p) cache.delete(key);
     return r;
   });
   if (cache.size > MAX_CACHE) cache.delete(cache.keys().next().value!);
@@ -352,10 +366,16 @@ function compileSvg(key: string, mainContent: string): Promise<RenderResult> {
   return p;
 }
 
+const mathRules = (style: RenderStyle, preamble: string) => header(style, preamble, 'auto');
+const blockRules = (style: RenderStyle, preamble: string) => header(style, preamble, `${Math.max(100, Math.round(style.width))}pt`);
+
 /** Render a math snippet, given its source including the `$` delimiters. */
-export function renderMath(src: string, style: RenderStyle, preamble: string): Promise<RenderResult> {
-  const main = `${header(style, preamble, 'auto')}\n${src}`;
-  return compileSvg(`m|${style.color}|${style.size}|${main}`, main);
+export const renderMath = (src: string, style: RenderStyle, preamble: string): Promise<RenderResult> => compileSvg(mathRules(style, preamble), src);
+
+/** What `renderMath` / `renderBlock` would give, when an earlier launch rendered it. */
+export function renderedBefore(kind: 'math' | 'block', src: string, style: RenderStyle, preamble: string): RenderResult | undefined {
+  const svg = savedSvg((kind === 'math' ? mathRules : blockRules)(style, preamble), src);
+  return svg === undefined ? undefined : { svg };
 }
 
 /** Compile arbitrary Typst once (no caching) to check that it is valid. */
@@ -363,12 +383,14 @@ export function checkTypst(mainContent: string): Promise<RenderResult> {
   return schedule('interactive', async () => asRender(await compileWith({ format: 'svg', mainContent })));
 }
 
+/**
+ * Whether the compiler works, once it has loaded: with a real compile, as
+ * renders may come from an earlier launch. After the snippets a note waits for.
+ */
+export const compilerWorks = (): Promise<boolean> => schedule('document', async () => 'svg' in (await compileWith({ format: 'svg', mainContent: '$x$' })));
+
 /** Render a block of Typst content (e.g. `#table(...)`), laid out at the editor width. */
-export function renderBlock(src: string, style: RenderStyle, preamble: string): Promise<RenderResult> {
-  const width = `${Math.max(100, Math.round(style.width))}pt`;
-  const main = `${header(style, preamble, width)}\n${src}`;
-  return compileSvg(`b|${style.color}|${style.size}|${width}|${main}`, main);
-}
+export const renderBlock = (src: string, style: RenderStyle, preamble: string): Promise<RenderResult> => compileSvg(blockRules(style, preamble), src);
 
 /**
  * The document exactly as it will be exported: template, then vault defaults,

@@ -8,6 +8,7 @@ vi.mock('../../../src/typst/render', () => ({
   assetsKey: () => 0,
   defaultsKey: () => 0,
   currentNoteDir: () => '',
+  renderedBefore: () => undefined,
   renderMath: vi.fn(async (src: string) => ({ svg: `<svg data-src="${src.replace(/"/g, '')}"></svg>` })),
   renderBlock: vi.fn(async (src: string) => ({ svg: `<svg data-src="${src.replace(/"/g, '')}"></svg>` })),
 }));

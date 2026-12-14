@@ -12,8 +12,7 @@ import './styles/editor.css';
 import './styles/lookup.css';
 import './styles/settings.css';
 import { EditorView } from '@codemirror/view';
-import { readRenderStyle } from './editor/livePreview';
-import { renderMath, warmUp } from './typst/render';
+import { compilerWorks, warmUp } from './typst/render';
 import { $ } from './app/dom';
 import { initHeader, initStatusBar } from './app/header';
 import { initImages } from './app/images';
@@ -64,8 +63,8 @@ milestonePainted('shell');
 
 // Report when the Typst compiler is ready.
 requestAnimationFrame(() =>
-  setTimeout(() => renderMath('$x$', readRenderStyle(view), '').then((r) => {
-    typstStatus.set('svg' in r ? 'ready' : 'failed');
+  setTimeout(() => compilerWorks().then((ok) => {
+    typstStatus.set(ok ? 'ready' : 'failed');
     milestone('typst');
     setTimeout(reportLaunch, 1000);
   })),

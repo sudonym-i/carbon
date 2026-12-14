@@ -85,6 +85,19 @@ test('boot: shell, note, first equation, Typst ready', async ({ browser }) => {
   results['boot to editor'] = summarize(marks.note, 'ms');
   results['boot to first equation'] = summarize(marks.equation, 'ms');
   results['boot to typst ready'] = summarize(marks.typst, 'ms');
+  // The next launch shows the same note from what this one rendered.
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await bootPage(page, { files: { '/n/a.typ': note(20_000) }, folder: '/n' });
+  await page.waitForTimeout(6000); // written once rendering has paused
+  const again: number[] = [];
+  for (let i = 0; i < BOOTS; i++) {
+    await page.reload();
+    await expect(page.locator('#status-typst')).toHaveAttribute('data-state', 'ready', { timeout: 60_000 });
+    again.push(await page.evaluate(() => performance.getEntriesByName('carbon:equation')[0].startTime));
+  }
+  await context.close();
+  results['next boot to first equation'] = summarize(again, 'ms');
   results['domcontentloaded'] = summarize(dcl, 'ms');
 });
 

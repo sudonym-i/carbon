@@ -49,7 +49,10 @@ async function launch(i) {
   try {
     for (let waited = 0; waited < 10_000; waited += 50) {
       await sleep(50);
-      if (existsSync(log)) return (await sleep(20), JSON.parse(readFileSync(log, 'utf8')));
+      if (!existsSync(log)) continue;
+      // The first run stays open long enough to keep its renders for the next (src/typst/saved.ts).
+      await sleep(i ? 20 : 6000);
+      return JSON.parse(readFileSync(log, 'utf8'));
     }
     return null;
   } finally {

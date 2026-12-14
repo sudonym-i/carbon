@@ -11,7 +11,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { ChangeSet, EditorState, Range, StateEffect, StateField, Text, Transaction } from '@codemirror/state';
 import { Decoration, DecorationSet, EditorView, showTooltip, Tooltip, TooltipView, ViewPlugin, ViewUpdate, WidgetType } from '@codemirror/view';
 import { collectPreamble, Edit, Node, parse, reparse } from '../typst/parse';
-import { assetsKey, currentNoteDir, defaultsKey, RenderResult, RenderStyle, renderBlock, renderMath } from '../typst/render';
+import { assetsKey, currentNoteDir, defaultsKey, RenderResult, RenderStyle, renderBlock, renderedBefore, renderMath } from '../typst/render';
 import { milestonePainted } from '../app/launch';
 import { icons } from '../icons';
 import { Cell, collapseCR, findCells, isPython } from '../python/cells';
@@ -98,8 +98,8 @@ function paintResult(el: HTMLElement, res: RenderResult, fallback: string) {
   }
 }
 
-function fill(el: HTMLElement, id: string, render: () => Promise<RenderResult>, view: EditorView, fallback: string) {
-  const done = painted.get(id);
+function fill(el: HTMLElement, id: string, before: () => RenderResult | undefined, render: () => Promise<RenderResult>, view: EditorView, fallback: string) {
+  const done = painted.get(id) ?? before();
   if (done) return paintResult(el, done, fallback);
   el.classList.add('cb-loading');
   el.textContent = fallback;
@@ -174,8 +174,9 @@ class MathWidget extends WidgetType {
     const el = document.createElement(this.block ? 'div' : 'span');
     el.className = this.display ? 'cb-math cb-math-display' : 'cb-math cb-math-inline';
     // Block equations are laid out at full width so numbering sits at the margin.
-    const render = () => (this.block ? renderBlock(this.src, currentStyle, this.preamble) : renderMath(this.src, currentStyle, this.preamble));
-    fill(el, paintId(this.block ? 'block' : 'math', this.src, this.preamble, this.key), render, view, sourceOf(this.src));
+    const kind = this.block ? 'block' : 'math';
+    const render = () => (this.block ? renderBlock : renderMath)(this.src, currentStyle, this.preamble);
+    fill(el, paintId(kind, this.src, this.preamble, this.key), () => renderedBefore(kind, this.src, currentStyle, this.preamble), render, view, sourceOf(this.src));
     selectOnClick(el, view, this.block ? 0 : 1);
     if (!this.display) fitHighlight(el);
     return el;
@@ -200,7 +201,8 @@ class BlockWidget extends WidgetType {
   toDOM(view: EditorView) {
     const el = document.createElement('div');
     el.className = this.preview ? 'cb-block cb-preview' : 'cb-block';
-    fill(el, paintId('block', this.src, this.preamble, this.key), () => renderBlock(this.src, currentStyle, this.preamble), view, sourceOf(this.src));
+    const render = () => renderBlock(this.src, currentStyle, this.preamble);
+    fill(el, paintId('block', this.src, this.preamble, this.key), () => renderedBefore('block', this.src, currentStyle, this.preamble), render, view, sourceOf(this.src));
     if (!this.preview) selectOnClick(el, view, 0);
     return el;
   }
