@@ -1,146 +1,215 @@
 {
-  "$comment": "Upper limits per metric (stat: median or p95). Set ~3x the values measured on an M-series Mac (2026-11) to absorb CI noise; cold-start and long-compile metrics (boot, template thumbnails, cold widgets, long doc) get more, since GitHub runners measure them ~4-5x slower. Tighten as history accumulates. Check with `pnpm perf:report`.",
+  "$comment": "Upper limits per metric (stat: median or p95). Times are ~1.5x those measured on an M-series Mac with nothing else running (2026-12): `pnpm perf` checks them, and CI only reports them, as its runners are 4-5x slower and vary. `$counts` (IPC calls, compiles, bytes) do not depend on the machine: CI fails when one is exceeded. Raise one only with a reason in the commit.",
+  "$counts": {
+    "browser": {
+      "ipc calls per autosave, 200 folders": {
+        "median": 3
+      },
+      "ipc calls at launch, 200 folders": {
+        "median": 20
+      },
+      "compiles per math note open": {
+        "median": 15
+      },
+      "page preview after edit, data from worker": {
+        "median": 250
+      }
+    },
+    "bundle": {
+      "js entry raw": {
+        "median": 500
+      },
+      "js entry gzip": {
+        "median": 165
+      }
+    }
+  },
   "core": {
     "parse 20KB": {
-      "p95": 1
-    },
-    "parse 200KB": {
-      "p95": 10
-    },
-    "findCells 20KB": {
       "p95": 0.2
     },
+    "parse 200KB": {
+      "p95": 2.4
+    },
+    "findCells 20KB": {
+      "p95": 0.021
+    },
     "searchReference phrase": {
-      "p95": 1
+      "p95": 0.19
     },
     "searchSymbols": {
-      "p95": 0.3
+      "p95": 0.04
     },
     "buildOutput 5000 lines": {
-      "p95": 2
+      "p95": 0.42
     }
   },
   "editor": {
     "keystroke 20KB": {
-      "p95": 1
+      "p95": 0.17
     },
     "cursor move 20KB": {
-      "p95": 0.5
+      "p95": 0.029
     },
     "keystroke 200KB": {
-      "p95": 6
+      "p95": 0.98
     },
     "cursor move 200KB": {
-      "p95": 1
+      "p95": 0.11
     },
     "decorations from scratch 200KB": {
-      "p95": 30
+      "p95": 6.2
     },
     "outline 200KB": {
-      "p95": 10
+      "p95": 2.7
     },
     "keystroke + app subscribers 200KB": {
-      "p95": 15
+      "p95": 4.6
     },
     "preamble keystroke 200KB": {
-      "p95": 20
+      "p95": 2.4
+    },
+    "keystroke 1000KB": {
+      "p95": 4.6
     }
   },
   "typst": {
     "cold start": {
-      "median": 1500
+      "median": 120
     },
     "math inline": {
-      "p95": 10
+      "p95": 2.6
     },
     "math display": {
-      "p95": 10
+      "p95": 2.4
     },
     "block table": {
-      "p95": 60
+      "p95": 11
     },
     "pages showcase": {
-      "p95": 250
+      "p95": 6.2
     },
     "pdf showcase": {
-      "p95": 200
+      "p95": 21
     },
     "40 widgets cold, serial": {
-      "median": 200
+      "median": 31
     },
     "pages long doc": {
-      "p95": 2000
+      "p95": 25
     }
   },
   "browser": {
     "boot to editor": {
-      "median": 1500
+      "median": 95
     },
     "boot to typst ready": {
-      "median": 4000
+      "median": 260
     },
     "keystroke to paint 200KB": {
-      "median": 50,
-      "p95": 100
+      "median": 42,
+      "p95": 50
     },
     "long task time while typing": {
-      "median": 300
+      "median": 50
     },
     "math render after typing": {
-      "p95": 150
+      "p95": 45
     },
     "note switch": {
-      "p95": 400
+      "p95": 65
     },
     "page preview showcase": {
-      "p95": 1500
+      "p95": 300
     },
     "js heap used": {
       "median": 60
     },
     "keystroke script time 200KB": {
-      "median": 25
+      "median": 3.1
     },
     "open math-heavy note to rendered": {
-      "median": 300
+      "median": 67
     },
     "theme toggle to re-rendered": {
-      "p95": 150
+      "p95": 20
     },
     "page preview long note": {
-      "p95": 3000
+      "p95": 1300
     },
     "template thumbnails": {
-      "median": 3000
+      "median": 660
+    },
+    "open 2000-note folder": {
+      "median": 510
+    },
+    "page preview after edit": {
+      "p95": 140
+    },
+    "slow figure: last key to settled": {
+      "median": 130
+    },
+    "python cell, 10000 lines": {
+      "median": 860
+    },
+    "next boot to first equation": {
+      "p95": 73
+    },
+    "200 pages: preview cold": {
+      "median": 1400
+    },
+    "200 pages: preview after page-shifting edit near top": {
+      "p95": 670
     }
   },
   "webkit": {
     "boot to editor": {
-      "median": 1500
+      "median": 120
     },
     "boot to typst ready": {
-      "median": 4000
+      "median": 320
     },
     "keystroke to paint 200KB": {
-      "median": 50,
-      "p95": 100
+      "median": 38,
+      "p95": 60
     },
     "open math-heavy note to rendered": {
-      "median": 300
+      "median": 110
     },
     "template thumbnails": {
-      "median": 3000
+      "median": 620
+    },
+    "open 2000-note folder": {
+      "median": 1200
+    },
+    "page preview after edit": {
+      "p95": 130
+    },
+    "slow figure: last key to settled": {
+      "median": 140
+    },
+    "python cell, 10000 lines": {
+      "median": 1200
+    },
+    "next boot to first equation": {
+      "p95": 110
+    },
+    "200 pages: preview cold": {
+      "median": 1500
+    },
+    "200 pages: preview after page-shifting edit near top": {
+      "p95": 620
     }
   },
   "bundle": {
-    "js gzip": {
-      "median": 300
-    },
     "css gzip": {
       "median": 20
     },
     "wasm gzip": {
       "median": 12000
+    },
+    "js gzip": {
+      "median": 300
     }
   }
 }

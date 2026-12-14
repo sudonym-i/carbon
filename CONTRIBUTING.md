@@ -70,7 +70,8 @@ behavior around the cursor is easy to break in ways a type check won't catch.
 | `pnpm test:rust` | Interpreter and virtualenv resolution in `src-tauri/src/kernel.rs` | — |
 | `pnpm test:py` | The Python kernel's JSON-lines protocol | Python 3 (matplotlib optional) |
 | `pnpm test:coverage` | Unit + integration with a coverage report in `coverage/` | — |
-| `pnpm perf` | Timings and sizes in `perf/results/`, checked against `perf/budgets.json` | Playwright Chromium |
+| `pnpm perf` | Timings and sizes in `perf/results/`, checked against `perf/budgets.json` | Playwright Chromium and WebKit |
+| `pnpm perf:app` | Launch times of the real release app (macOS), built as a separate "Carbon Perf" | Rust |
 | `pnpm test:all` | Everything above except perf | All of the above |
 
 **No Tauri in tests.** Integration and E2E tests run the real frontend against
@@ -91,12 +92,16 @@ the old font CDN, and E2E also blocks Typst Universe.
 when fixing them.
 
 **Performance.** `pnpm perf` measures core functions (parser, search, cell
-output), editor updates on 20 KB / 200 KB notes, Typst compile times, browser
-latencies (boot, keystroke to paint, equation render, note switch, page
-preview, heap) and bundle size. `pnpm perf:report` prints the table;
+output), editor updates on 20 KB to 1 MB notes, Typst compile times, bundle
+size, and the production build in Chromium and WebKit: boot, keystroke to
+paint, equation render, note switch, page preview, and the app under load (a
+2,000-note folder, a 200-page note, slow figures, chatty cells). `pnpm perf:report` prints the table;
 `node scripts/perf-report.mjs --save-baseline` stores a baseline to compare
-later runs with. Raise a budget in `perf/budgets.json` only with a reason in
-the pull request.
+later runs with. Close other heavy programs first: the time budgets are about
+1.5x what an idle M-series Mac measures, and CI only reports them. CI does
+fail on `$counts` (IPC calls per save, compiles per note open, data per
+preview, startup script size), which are the same on every machine. Raise a
+budget in `perf/budgets.json` only with a reason in the pull request.
 
 ## Code style
 
