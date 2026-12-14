@@ -46,6 +46,9 @@ export function hash(s: string): string {
 const HEAD_RE = /^[ \t]*\n\/\/ carbon:output ([0-9a-f]{8})(?: \[(\d+)\])?[^\n]*\n/;
 const END = '// carbon:end';
 
+/** Whether an output region starts after a cell ending at `at` (within the next 200 characters), complete or not. */
+export const startsOutput = (text: string, at: number) => HEAD_RE.test(text.slice(at, at + 200));
+
 function outputAfter(text: string, at: number): Output | null {
   const m = HEAD_RE.exec(text.slice(at, at + 200));
   if (!m) return null;

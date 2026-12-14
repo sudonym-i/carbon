@@ -15,7 +15,7 @@ import { assetsKey, currentNoteDir, defaultsKey, RenderResult, RenderStyle, rend
 import { Lru } from '../typst/lru';
 import { milestonePainted } from '../app/launch';
 import { icons } from '../icons';
-import { Cell, collapseCR, findCells, isPython } from '../python/cells';
+import { Cell, collapseCR, findCells, isPython, startsOutput } from '../python/cells';
 import { cellRunner, RunInfo, runs } from '../python/status';
 
 // ---------------------------------------------------------------- render style
@@ -706,14 +706,74 @@ function analyze(state: EditorState, text: string, nodes: Node[]): Analysis {
     text,
     nodes,
     preamble,
-    cells,
-    cellByFrom: new Map(cells.map((c) => [c.from, c])),
-    outputByFrom: new Map(cells.filter((c) => c.output).map((c) => [c.output!.from, c])),
+    ...byPosition(cells),
     runByPos: runsByPos(state),
     enumNumbers,
     refTexts,
   };
 }
+
+/** Nodes that others in the note depend on: numbering, references and rules. */
+const isContext = (nd: Node) => nd.type === 'heading' || (nd.type === 'list' && nd.kind === 'enum') || nd.type === 'code' || (nd.type === 'math' && nd.display);
+
+/** Nodes that depend on what is around them: labels, and cells with the output after them. */
+const isLinked = (nd: Node) => nd.type === 'label' || nd.type === 'codeblock';
+
+/** What matters to list numbering about a line: whether it is blank, its indent, and whether it is an item. */
+function lineRole(t: string): string {
+  const rest = t.trimStart();
+  return rest === '' ? '' : `${t.length - rest.length}${rest.startsWith('+ ') ? '+' : ''}`;
+}
+
+/**
+ * The analysis after an edit that changes nothing note-wide, such as typing in
+ * a paragraph: the old one with its positions moved. Null when it takes a full
+ * `analyze` to tell. `from`..`to` is what the parser scanned again.
+ */
+function analyzeEdit(prev: Analysis, before: Text, after: Text, edit: Edit, r: { nodes: Node[]; from: number; to: number }, text: string): Analysis | null {
+  const { from, toA, toB } = edit;
+  const delta = toB - toA;
+  // One line stays one line, and means the same to the lists around it.
+  const oldLine = before.lineAt(from);
+  const newLine = after.lineAt(from);
+  if (toA > oldLine.to || toB > newLine.to || lineRole(oldLine.text) !== lineRole(newLine.text)) return null;
+  const move = (pos: number) => (pos >= toA ? pos + delta : pos);
+  // In the stretch scanned again, what the rest depends on is the same as before.
+  const oldEnd = r.to - delta;
+  let o = firstNodeFrom(prev.nodes, r.from);
+  let n = firstNodeFrom(r.nodes, r.from);
+  for (; ; o++, n++) {
+    while (o < prev.nodes.length && prev.nodes[o].from <= oldEnd && !isContext(prev.nodes[o])) if (isLinked(prev.nodes[o++])) return null;
+    while (n < r.nodes.length && r.nodes[n].from <= r.to && !isContext(r.nodes[n])) {
+      const nd = r.nodes[n++];
+      if (isLinked(nd) || (nd.type === 'ref' && !prev.refTexts)) return null;
+    }
+    const a = prev.nodes[o];
+    const b = r.nodes[n];
+    const inA = !!a && a.from <= oldEnd;
+    if (inA !== (!!b && b.from <= r.to)) return null;
+    if (!inA) break;
+    if (a.type !== b.type || move(a.from) !== b.from || move(a.to) !== b.to || prev.text.slice(a.from, a.to) !== text.slice(b.from, b.to)) return null;
+  }
+  // A label belongs to what comes right before it, which may be in that stretch.
+  if (r.nodes[n]?.type === 'label') return null;
+  // The edit is not in a cell's output either. One without an end may reach anywhere.
+  const cells: Cell[] = [];
+  for (const c of prev.cells) {
+    if (c.output ? c.from <= toA && c.output.to >= from : c.to <= toA && from <= c.to + 200) return null;
+    if (!c.output && startsOutput(text, move(c.to))) return null;
+    cells.push(c.from < from ? c : { ...c, from: move(c.from), to: move(c.to), output: c.output && { ...c.output, from: move(c.output.from), to: move(c.output.to) } });
+  }
+  const enumNumbers = new Map<number, number>();
+  for (const [pos, n] of prev.enumNumbers) enumNumbers.set(move(pos), n);
+  return { ...prev, ...byPosition(cells), text, nodes: r.nodes, enumNumbers };
+}
+
+const byPosition = (cells: Cell[]) => ({
+  cells,
+  cellByFrom: new Map(cells.map((c) => [c.from, c])),
+  outputByFrom: new Map(cells.filter((c) => c.output).map((c) => [c.output!.from, c])),
+});
 
 /** Index of the first node starting at or after `pos`. */
 function firstNodeFrom(nodes: Node[], pos: number): number {
@@ -1137,10 +1197,15 @@ function updateDecorations(deco: DecorationSet, tr: Transaction, refresh: boolea
 
   const dirty: Span[] = [];
   let an = model.an;
+  /** Whether numbers, references or cells elsewhere in the note may have changed. */
+  let contextChanged = false;
   if (tr.docChanged) {
     const text = state.doc.toString();
-    const r = reparse(model.an.text, model.an.nodes, editOf(tr.changes), text);
-    an = analyze(state, text, r.nodes);
+    const edit = editOf(tr.changes);
+    const r = reparse(model.an.text, model.an.nodes, edit, text);
+    const moved = analyzeEdit(model.an, tr.startState.doc, state.doc, edit, r, text);
+    contextChanged = !moved;
+    an = moved ? { ...moved, runByPos: runsByPos(state) } : analyze(state, text, r.nodes);
     dirty.push([r.from, r.to]);
   } else if (runsChanged) {
     an = { ...an, runByPos: runsByPos(state) };
@@ -1179,7 +1244,7 @@ function updateDecorations(deco: DecorationSet, tr: Transaction, refresh: boolea
     for (const r of tr.startState.field(runs, false) ?? []) dirty.push([map(r.pos), map(r.pos)]);
     for (const r of state.field(runs, false) ?? []) dirty.push([r.pos, r.pos]);
   }
-  if (an !== model.an) {
+  if (contextChanged) {
     // List numbers that changed.
     const oldNumbers = new Map<number, number>();
     for (const [pos, n] of model.an.enumNumbers) oldNumbers.set(map(pos), n);
@@ -1191,6 +1256,13 @@ function updateDecorations(deco: DecorationSet, tr: Transaction, refresh: boolea
     if (changedRefs.size || (model.an.refTexts === null) !== (an.refTexts === null)) {
       for (const nd of an.nodes) if (nd.type === 'ref' && (an.refTexts === null || model.an.refTexts === null || changedRefs.has(an.text.slice(nd.from + 1, nd.to)))) dirty.push([nd.from, nd.to]);
     }
+    // Cell outputs that came, went, or now end elsewhere; the cell shows their run count.
+    const regions = (cells: Cell[], at: (pos: number) => number) =>
+      new Map(cells.flatMap((c) => (c.output ? [[`${at(c.from)},${at(c.output.from)},${at(c.output.to)}`, [at(c.from), at(c.output.to)] as Span] as const] : [])));
+    const oldOutputs = regions(model.an.cells, map);
+    const newOutputs = regions(an.cells, (pos) => pos);
+    for (const [id, span] of oldOutputs) if (!newOutputs.has(id)) dirty.push(span);
+    for (const [id, span] of newOutputs) if (!oldOutputs.has(id)) dirty.push(span);
     // The first cell carries the "Run all" button.
     const oldFirst = model.an.cells[0];
     const newFirst = an.cells[0];
