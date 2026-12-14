@@ -8,7 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { bootPage, expect, test } from './fixtures';
 import { mathNote, note } from '../tests/support/corpus';
 import { record, summarize, type Metric } from '../tests/support/perf';
 
@@ -63,17 +63,29 @@ const untilRendered = (page: Page, act: string) =>
     return performance.now() - t0;
   }, act);
 
-test('boot: editor visible and Typst ready', async ({ carbon, page }) => {
-  await page.addInitScript(probe);
-  await carbon.boot({ files: { '/n/a.typ': note(20_000) }, folder: '/n', waitForTypst: false });
-  results['boot to editor'] = summarize([await page.evaluate(() => performance.now())], 'ms');
-  await expect(page.locator('#status-typst')).toHaveAttribute('data-state', 'ready', { timeout: 60_000 });
-  results['boot to typst ready'] = summarize([await page.evaluate(() => performance.now())], 'ms');
-  const nav = await page.evaluate(() => {
-    const n = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming;
-    return { dcl: n.domContentLoadedEventEnd, load: n.loadEventEnd };
-  });
-  results['domcontentloaded'] = summarize([nav.dcl], 'ms');
+/** Launches per boot metric: one launch is too noisy to compare. */
+const BOOTS = 10;
+
+test('boot: shell, note, first equation, Typst ready', async ({ browser }) => {
+  const marks: Record<string, number[]> = { shell: [], note: [], equation: [], typst: [] };
+  const dcl: number[] = [];
+  for (let i = 0; i < BOOTS; i++) {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await bootPage(page, { files: { '/n/a.typ': note(20_000) }, folder: '/n' });
+    const got = await page.evaluate(() => ({
+      marks: performance.getEntriesByType('mark').filter((m) => m.name.startsWith('carbon:')).map((m) => [m.name.slice(7), m.startTime] as const),
+      dcl: (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).domContentLoadedEventEnd,
+    }));
+    for (const [k, t] of got.marks) marks[k]?.push(t);
+    dcl.push(got.dcl);
+    await context.close();
+  }
+  results['boot to shell'] = summarize(marks.shell, 'ms');
+  results['boot to editor'] = summarize(marks.note, 'ms');
+  results['boot to first equation'] = summarize(marks.equation, 'ms');
+  results['boot to typst ready'] = summarize(marks.typst, 'ms');
+  results['domcontentloaded'] = summarize(dcl, 'ms');
 });
 
 test('typing latency in a 200 KB note', async ({ carbon, page }) => {
@@ -210,7 +222,10 @@ test('page preview: long note and DOM left behind', async ({ carbon, page }) => 
     await carbon.press('Mod+e');
     await expect(page.locator('.paper').nth(10)).toBeVisible();
     samples.push(Date.now() - t0);
-    if (i === 0) results['dom elements preview long note'] = summarize([await nodes()], 'count');
+    if (i === 0) {
+      results['dom elements preview long note'] = summarize([await nodes()], 'count');
+      results['preview pages'] = summarize([await page.locator('.paper').count()], 'pages');
+    }
     await carbon.press('Mod+e');
     await expect(page.locator('.cm-content')).toBeVisible();
   }
@@ -218,7 +233,6 @@ test('page preview: long note and DOM left behind', async ({ carbon, page }) => 
   // Longest main-thread block while previewing (the compiler runs in a worker; SVG insertion does not).
   const long: number[] = await page.evaluate(() => (window as any).__long);
   if (test.info().project.name === 'perf') results['longest task during preview'] = summarize([Math.max(0, ...long)], 'ms');
-  results['preview pages'] = summarize([await page.locator('.paper').count()], 'pages');
   // Back in the editor: what the closed preview leaves in the document (should be ~0).
   results['dom elements kept after closing preview'] = summarize([(await nodes()) - before], 'count');
 });

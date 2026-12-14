@@ -17,6 +17,22 @@ fn take_opened_paths(pending: tauri::State<PendingOpens>) -> Vec<String> {
   std::mem::take(&mut *pending.0.lock().unwrap())
 }
 
+/// When the process started, for launch timing.
+struct Started(std::time::SystemTime);
+
+/// Launch milestones from the frontend (Unix epoch ms). Written as JSON, in ms
+/// since the process started, to the file named by `CARBON_LAUNCH_LOG`; dropped
+/// when that is not set. Used by scripts/launch-time.mjs.
+#[tauri::command(async)]
+fn launch_milestones(started: tauri::State<Started>, at: std::collections::BTreeMap<String, f64>) {
+  let Some(file) = std::env::var_os("CARBON_LAUNCH_LOG") else { return };
+  let start = started.0.duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0);
+  let since: std::collections::BTreeMap<_, _> = at.into_iter().map(|(k, v)| (k, v - start)).collect();
+  if let Ok(json) = serde_json::to_string(&since) {
+    let _ = std::fs::write(file, json);
+  }
+}
+
 /// Open a folder in the system file manager (Finder on macOS). Only folders
 /// the user already gave Carbon access to, so the webview can't launch
 /// arbitrary files or apps through it.
@@ -53,6 +69,7 @@ fn handle_opened(app: &tauri::AppHandle, paths: Vec<PathBuf>) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   let app = tauri::Builder::default()
+    .manage(Started(std::time::SystemTime::now()))
     .manage(PendingOpens::default())
     .manage(kernel::Kernels::default())
     .plugin(tauri_plugin_fs::init())
@@ -61,6 +78,7 @@ pub fn run() {
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_opener::init())
     .invoke_handler(tauri::generate_handler![
+      launch_milestones,
       take_opened_paths,
       open_folder,
       kernel::python_check,

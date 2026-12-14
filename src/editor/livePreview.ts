@@ -12,6 +12,7 @@ import { ChangeSet, EditorState, Range, StateEffect, StateField, Text, Transacti
 import { Decoration, DecorationSet, EditorView, showTooltip, Tooltip, TooltipView, ViewPlugin, ViewUpdate, WidgetType } from '@codemirror/view';
 import { collectPreamble, Edit, Node, parse, reparse } from '../typst/parse';
 import { assetsKey, currentNoteDir, defaultsKey, RenderResult, RenderStyle, renderBlock, renderMath } from '../typst/render';
+import { milestonePainted } from '../app/launch';
 import { icons } from '../icons';
 import { Cell, collapseCR, findCells, isPython } from '../python/cells';
 import { cellRunner, RunInfo, runs } from '../python/status';
@@ -81,6 +82,7 @@ function paintResult(el: HTMLElement, res: RenderResult, fallback: string) {
   el.classList.remove('cb-loading');
   if ('svg' in res) {
     el.innerHTML = res.svg;
+    milestonePainted('equation');
     el.classList.remove('cb-error');
   } else {
     el.classList.add('cb-error');

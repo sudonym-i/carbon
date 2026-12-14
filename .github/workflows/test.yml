@@ -97,7 +97,8 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm exec vitest run --project perf
       - run: pnpm build && node scripts/bundle-size.mjs
-      - run: pnpm exec playwright test --project perf
+      - run: pnpm exec playwright test --project perf --workers 1
+        env: { CARBON_PERF: '1' }
       # Report only: shared runners are 4-5x slower than the machines the
       # budgets are set on and vary run to run, so breaches are shown in the
       # summary and as warnings instead of failing. `pnpm perf:report` locally

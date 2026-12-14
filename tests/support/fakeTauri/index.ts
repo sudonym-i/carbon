@@ -157,6 +157,8 @@ export function createFakeTauri(win: any): FakeTauri {
         if (!fake.fs.isDir(args.path)) throw new Error(`Not a folder: ${args.path}`);
         fake.opened.push({ cmd, args });
         return null;
+      case 'launch_milestones':
+        return null;
       case 'take_opened_paths': {
         const p = fake.openedPaths;
         fake.openedPaths = [];

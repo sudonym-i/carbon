@@ -17,6 +17,7 @@ import { renderMath } from './typst/render';
 import { $ } from './app/dom';
 import { initHeader, initStatusBar } from './app/header';
 import { initImages } from './app/images';
+import { milestone, milestonePainted, reportLaunch } from './app/launch';
 import { initLookup, lookupOpen } from './app/lookup';
 import { initPalette } from './app/palette';
 import { initReading, refreshStyle } from './app/reading';
@@ -56,9 +57,14 @@ window.addEventListener('resize', () => {
 });
 
 initVaults();
+milestonePainted('shell');
 
 // Report when the Typst compiler is ready (the first render starts it). It
 // loads in a worker, after the editor's first paint.
 requestAnimationFrame(() =>
-  setTimeout(() => renderMath('$x$', readRenderStyle(view), '').then((r) => typstStatus.set('svg' in r ? 'ready' : 'failed'))),
+  setTimeout(() => renderMath('$x$', readRenderStyle(view), '').then((r) => {
+    typstStatus.set('svg' in r ? 'ready' : 'failed');
+    milestone('typst');
+    setTimeout(reportLaunch, 1000);
+  })),
 );

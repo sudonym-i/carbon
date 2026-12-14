@@ -3,6 +3,7 @@ import { EditorState, type TransactionSpec } from '@codemirror/state';
 import { watch, type UnwatchFn } from '@tauri-apps/plugin-fs';
 import { editorExtensions } from '../editor/setup';
 import { imagePaste } from './images';
+import { milestonePainted } from './launch';
 import { invalidateAsset, setAssetLoader, setNoteDir } from '../typst/render';
 import { FileVault, Vault } from '../vault';
 import { activeTab, current, dirOf, displayName, editorState, files, folders, requireVault, saveStatus, store, Tab, tabs, vault, vaultKey, view } from './state';
@@ -143,6 +144,7 @@ async function show(path: string | null) {
   view().setState(state);
   current.set(path);
   editorState.set(state);
+  milestonePainted('note');
 }
 
 /** Open a note in the active tab, or switch to the tab that already shows it. */
