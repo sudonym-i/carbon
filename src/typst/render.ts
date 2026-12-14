@@ -49,7 +49,8 @@ export const defaultsKey = () => defaultsVersion;
  */
 const ASSET_RE = /"((?:[^"\\\n]|\\.)+\.(?:png|jpe?g|gif|svg|webp))"/gi;
 let assetLoader: ((path: string) => Promise<Uint8Array>) | null = null;
-const assets = new Map<string, Promise<void>>();
+/** Vault files that renders used; each engine has its own copies. */
+const assets = new Set<string>();
 /** Folder of the open note, relative to the vault root (`''` or `sub/`). */
 let noteDir = '';
 let assetsVersion = 0;
@@ -64,10 +65,15 @@ export function setNoteDir(dir: string) {
 /** Folder of the open note; relative image paths in a render depend on it. */
 export const currentNoteDir = () => noteDir;
 
+function forget(path: string) {
+  if (current?.files.delete(path)) current.unmap(path).catch(() => undefined);
+}
+
 /** Forget every loaded file (vault switched). */
 function resetAssets() {
-  for (const p of assets.keys()) current?.unmap(p).catch(() => undefined);
+  for (const p of assets) forget(p);
   assets.clear();
+  lastDocument = null;
   cache.clear();
   assetsVersion++;
 }
@@ -75,7 +81,7 @@ function resetAssets() {
 /** A file changed on disk: reload it next time and re-render what used it. */
 export function invalidateAsset(path: string): boolean {
   if (!assets.delete(path)) return false;
-  current?.unmap(path).catch(() => undefined);
+  forget(path);
   cache.clear();
   assetsVersion++;
   return true;
@@ -102,14 +108,15 @@ async function loadAssets(engine: Engine, src: string, dir: string) {
   for (const m of src.matchAll(ASSET_RE)) {
     const path = resolveAsset(m[1].replace(/\\(.)/g, '$1'), dir);
     if (!path) continue;
-    let job = assets.get(path);
+    assets.add(path);
+    let job = engine.files.get(path);
     if (!job) {
       job = load(path).then(
         (bytes) => engine.map(path, bytes),
         // Missing: Typst reports "file not found"; try again on the next render.
-        () => void assets.delete(path),
+        () => void (engine.files.delete(path), assets.delete(path)),
       );
-      assets.set(path, job);
+      engine.files.set(path, job);
     }
     jobs.push(job);
   }
@@ -130,10 +137,23 @@ interface Engine {
   thumb(req: PagesRequest): Promise<RenderResult>;
   map(path: string, bytes: Uint8Array): Promise<void>;
   unmap(path: string): Promise<void>;
+  /** Vault files mapped into it (each loaded once). */
+  files: Map<string, Promise<void>>;
+  /** Bytes the compiler holds, as of its last answer. */
+  memory: number;
+  /** Replace the engine when it holds more than this. */
+  limit: number;
+  /** Stop it; jobs still running in it are run again elsewhere. */
+  stop(): void;
 }
 
 /** The worker stopped (failed to load or crashed); the job is run again. */
-class EngineLost extends Error {}
+class EngineLost extends Error {
+  /** `crashedOn`: it stopped in this very job, which may well crash the next one too. */
+  constructor(message = '', readonly crashedOn = false) {
+    super(message);
+  }
+}
 
 /** The engine in use; created by the first render. */
 let current: Engine | null = null;
@@ -158,6 +178,10 @@ function inProcessEngine(): Engine {
     thumb: (req) => serial((e) => e.firstPage(req)),
     map: (path, bytes) => serial((e) => (e.documentOutdated(), e.mapFile(path, bytes))),
     unmap: (path) => serial((e) => (e.documentOutdated(), e.unmapFile(path))),
+    files: new Map(),
+    memory: 0,
+    limit: Infinity,
+    stop: () => undefined,
   };
 }
 
@@ -178,6 +202,10 @@ function workerEngine(): Engine {
     thumb: (req) => call({ op: 'thumb', req }),
     map: (path, bytes) => call({ op: 'map', path, bytes }),
     unmap: (path) => call({ op: 'unmap', path }),
+    files: new Map(),
+    memory: 0,
+    limit: MEMORY_LIMIT,
+    stop,
   };
   function call<T>(msg: EngineRequest): Promise<T> {
     return new Promise<T>((resolve, reject) => {
@@ -190,19 +218,26 @@ function workerEngine(): Engine {
     const c = calls.get(e.data.id);
     if (!c) return;
     calls.delete(e.data.id);
-    if (e.data.error !== undefined) c.reject(new Error(e.data.error));
+    api.memory = e.data.memory ?? 0;
+    if (e.data.crashed) {
+      c.reject(new EngineLost(e.data.error, true));
+      lost(e.data.error ?? '');
+    } else if (e.data.error !== undefined) c.reject(new Error(e.data.error));
     else (answered = true), c.resolve(e.data.result);
   };
   /** The worker cannot run the compiler: stop it, and run the job again elsewhere. */
   const lost = (why: string) => {
     console.warn('Typst worker stopped:', why);
+    if (!answered && current === api) noWorker = true;
+    stop();
+  };
+  function stop() {
     worker.terminate();
-    // Files mapped into it are gone; the next engine loads them again.
-    if (current === api) (current = null), assets.clear();
-    if (!answered) noWorker = true;
+    api.memory = 0;
+    if (current === api) current = null;
     for (const c of calls.values()) c.reject(new EngineLost());
     calls.clear();
-  };
+  }
   worker.onerror = (e) => {
     e.preventDefault();
     lost(e.message);
@@ -230,15 +265,91 @@ export function warmUp() {
 
 /** Load the files `mainContent` uses, then run a job on it (again on a fresh engine if the worker stopped). */
 async function onEngine<T>({ mainContent, dir }: { mainContent: string; dir?: string }, run: (e: Engine) => Promise<T>): Promise<T | { error: string }> {
-  for (;;) {
+  for (let crashes = 0; ; ) {
     const e = engine();
     try {
       if (dir !== undefined) await loadAssets(e, mainContent, dir);
       return await run(e);
     } catch (err) {
-      if (!(err instanceof EngineLost)) return { error: err instanceof Error ? err.message : String(err) };
+      // Crashed by this job: once may be for lack of memory, twice is the job itself.
+      if (!(err instanceof EngineLost) || (err.crashedOn && ++crashes > 1)) return { error: err instanceof Error ? err.message : String(err) };
     }
   }
+}
+
+// ---------------------------------------------------------------- memory
+
+/**
+ * The compiler remembers everything it compiled and never lets go: megabytes
+ * per edit of a long document, until it is slow and then out of memory. Only
+ * a new worker starts over. So when one holds too much and nothing compiles,
+ * another loads next to it, compiles the last document so the next preview is
+ * as quick as before, and takes over.
+ */
+const MEMORY_LIMIT = 768e6;
+/** A compiler cannot grow past 4 GB; a huge document may need a good part of that at once. */
+const MEMORY_LIMIT_MAX = 2.5e9;
+const IDLE_MS = 2000;
+
+let lastDocument: PagesRequest | null = null;
+let idleTimer: ReturnType<typeof setTimeout> | undefined;
+interface Successor {
+  engine: Engine;
+  ready: boolean;
+  /** Version of the vault files it loaded. */
+  assetsVersion: number;
+}
+/** The next engine, while it gets ready and until the current one is idle. */
+let successor: Successor | null = null;
+
+const isIdle = () => !running && !queues.interactive.length && !queues.document.length;
+
+/** Nothing compiles (any more): replace the engine if it is time to. */
+function onIdle(): void {
+  if (successor) return takeOver();
+  clearTimeout(idleTimer);
+  if (current && current.memory > current.limit) idleTimer = setTimeout(() => isIdle() && void prepareSuccessor(), IDLE_MS);
+}
+
+async function prepareSuccessor() {
+  if (successor || !current || current.memory <= current.limit) return;
+  const old = current;
+  const next = workerEngine();
+  const mine: Successor = { engine: next, ready: false, assetsVersion };
+  successor = mine;
+  const doc = lastDocument;
+  try {
+    await next.loaded;
+    if (doc) {
+      await loadAssets(next, doc.mainContent, doc.dir);
+      await next.thumb(doc);
+    }
+  } catch {
+    /* it stopped: below */
+  }
+  if (!next.memory) {
+    // It does not load (no memory left?): keep what works.
+    old.limit = Infinity;
+    successor = null;
+    return next.stop();
+  }
+  next.limit = Math.min(MEMORY_LIMIT_MAX, Math.max(MEMORY_LIMIT, 2 * next.memory));
+  mine.ready = true;
+  if (isIdle()) takeOver();
+}
+
+function takeOver(): void {
+  if (!successor?.ready) return;
+  const next = successor;
+  const old = current;
+  successor = null;
+  // A file changed meanwhile, and it may have the old one: try again later.
+  if (next.assetsVersion !== assetsVersion) {
+    next.engine.stop();
+    return onIdle();
+  }
+  current = next.engine;
+  old?.stop();
 }
 
 const compileWith = (req: CompileRequest): Promise<CompileResult> => onEngine(req, (e) => e.compile(req));
@@ -294,6 +405,7 @@ function pump() {
       .finally(() => {
         running--;
         pump();
+        if (isIdle()) onIdle();
       });
   }
 }
@@ -424,6 +536,7 @@ export const documentKey = (src: string, templateCode: string): string => `${not
  */
 export function openPages(src: string, templateCode: string, want: number[]): Promise<OpenDocument | { error: string }> {
   const req = { mainContent: exportSource(src, templateCode), dir: noteDir, want };
+  lastDocument = req;
   return schedule('document', () => onEngine(req, (e) => e.preview(req)), 'preview');
 }
 

@@ -109,6 +109,8 @@ export function cleanSvg(svg: string): string {
 }
 
 export function errorMessage(e: unknown): string {
+  // The compiler itself crashed (out of memory, or a bug), and may not work from here on.
+  if (e instanceof WebAssembly.RuntimeError) throw e;
   const raw = e instanceof Error ? e.message : String(e);
   // Diagnostics come back as a debug-printed Rust struct; pull out the messages.
   const msgs = [...raw.matchAll(/message: "((?:[^"\\]|\\.)*)"/g)].map((m) => m[1].replace(/\\"/g, '"'));
@@ -135,11 +137,18 @@ export type CompileResult = { svg: string } | { pdf: Uint8Array } | { error: str
 /** Where vault files are in the compiler's file system. */
 export const ROOT = '/vault';
 let mainSeq = 0;
+let memory: WebAssembly.Memory | undefined;
 
 /** Start the compiler and renderer; rejects when they cannot load. */
 export async function ready(): Promise<void> {
   await Promise.all([$typst.getCompiler(), $typst.getRenderer()]);
+  // Already started: this only gives the running instance.
+  const { initSync } = await import('@myriaddreamin/typst-ts-web-compiler');
+  memory = initSync(undefined as never).memory;
 }
+
+/** Bytes the compiler holds. It remembers all it compiled, and never gives memory back. */
+export const memoryUsed = (): number => memory?.buffer.byteLength ?? 0;
 
 export async function compile(req: CompileRequest): Promise<CompileResult> {
   try {

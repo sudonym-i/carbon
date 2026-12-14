@@ -62,7 +62,8 @@ interface Open {
 }
 
 let open: Open | null = null;
-let ids = 0;
+/** Never the same in two workers: the page preview may still ask for pages of a replaced one's document. */
+let ids = Date.now();
 /** Versions kept on top of each other before starting over, which lets go of what only old ones used. */
 const MAX_VERSIONS = 200;
 
