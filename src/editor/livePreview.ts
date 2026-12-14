@@ -12,6 +12,7 @@ import { ChangeSet, EditorState, Range, StateEffect, StateField, Text, Transacti
 import { Decoration, DecorationSet, EditorView, showTooltip, Tooltip, TooltipView, ViewPlugin, ViewUpdate, WidgetType } from '@codemirror/view';
 import { collectPreamble, Edit, Node, parse, reparse } from '../typst/parse';
 import { assetsKey, currentNoteDir, defaultsKey, RenderResult, RenderStyle, renderBlock, renderedBefore, renderMath } from '../typst/render';
+import { Lru } from '../typst/lru';
 import { milestonePainted } from '../app/launch';
 import { icons } from '../icons';
 import { Cell, collapseCR, findCells, isPython } from '../python/cells';
@@ -66,15 +67,11 @@ function toHex(color: string): string {
  * Painting from here instead keeps a rebuilt widget at its real height from
  * the start.
  */
-const painted = new Map<string, RenderResult>();
-const MAX_PAINTED = 300;
+const painted = new Lru<RenderResult>(32e6);
 
 /** Errors are not kept: a missing file may turn up later. */
 function remember(id: string, res: RenderResult) {
-  if (!('svg' in res)) return;
-  painted.delete(id);
-  painted.set(id, res);
-  if (painted.size > MAX_PAINTED) painted.delete(painted.keys().next().value!);
+  if ('svg' in res) painted.set(id, res, res.svg.length);
 }
 
 /** Identifies one render: what kind, the snippet, its rules and the render style. */
@@ -98,16 +95,95 @@ function paintResult(el: HTMLElement, res: RenderResult, fallback: string) {
   }
 }
 
-function fill(el: HTMLElement, id: string, before: () => RenderResult | undefined, render: () => Promise<RenderResult>, view: EditorView, fallback: string) {
-  const done = painted.get(id) ?? before();
-  if (done) return paintResult(el, done, fallback);
-  el.classList.add('cb-loading');
-  el.textContent = fallback;
-  render().then((res) => {
+/**
+ * Runs one job at a time, and of those asked for meanwhile only the last. While
+ * typing in a figure that compiles slower than the keys come, this keeps old
+ * versions from queuing up in front of the one on screen.
+ */
+function latestOnly() {
+  type Job = () => Promise<unknown>;
+  let busy = false;
+  let next: Job | null = null;
+  const start = (job: Job) => {
+    busy = true;
+    const done = () => {
+      busy = false;
+      const after = next;
+      next = null;
+      if (after) start(after);
+    };
+    job().then(done, done);
+  };
+  return {
+    ask: (job: Job) => void (busy ? (next = job) : start(job)),
+    drop: () => void (next = null),
+    /** Whether a newer job waits for the running one. */
+    waiting: () => next !== null,
+  };
+}
+
+/** What a widget's element should show (a render's id), and its renders on the way. */
+const slots = new WeakMap<HTMLElement, { id: string; renders: ReturnType<typeof latestOnly> }>();
+
+interface Render {
+  id: string;
+  /** What an earlier launch rendered. */
+  before?: () => RenderResult | undefined;
+  run: () => Promise<RenderResult>;
+  paint: (res: RenderResult) => void;
+}
+
+/**
+ * Show a render in a widget's element, now if there is one; false when it has
+ * to compile first. Until then the element stays as it is, or shows the newest
+ * older version that compiles in the meantime.
+ */
+function renderInto(el: HTMLElement, { id, before, run, paint }: Render, view: EditorView): boolean {
+  let slot = slots.get(el);
+  if (!slot) slots.set(el, (slot = { id, renders: latestOnly() }));
+  const { renders } = slot;
+  slot.id = id;
+  renders.drop();
+  const done = painted.get(id) ?? before?.();
+  if (done) {
+    paint(done);
+    return true;
+  }
+  renders.ask(async () => {
+    const res = await run();
     remember(id, res);
-    paintResult(el, res, fallback);
+    if (slot.id !== id && !(renders.waiting() && 'svg' in res)) return;
+    paint(res);
     view.requestMeasure();
   });
+  return false;
+}
+
+/** A widget left the editor: don't compile what it still waits for. */
+function leave(el: HTMLElement) {
+  const slot = slots.get(el);
+  slot?.renders.drop();
+  if (slot) slot.id = '';
+}
+
+/** Show an equation or block. Until it has rendered: what the element showed before, or else the source. */
+function fill(el: HTMLElement, kind: 'math' | 'block', w: { src: string; preamble: string; key: string }, view: EditorView) {
+  const { src, preamble } = w;
+  const style = currentStyle;
+  const fallback = sourceOf(src);
+  const shown = renderInto(
+    el,
+    {
+      id: paintId(kind, src, preamble, w.key),
+      before: () => renderedBefore(kind, src, style, preamble),
+      run: () => (kind === 'block' ? renderBlock : renderMath)(src, style, preamble),
+      paint: (res) => paintResult(el, res, fallback),
+    },
+    view,
+  );
+  if (shown || (el.hasChildNodes() && !el.classList.contains('cb-loading'))) return;
+  el.classList.add('cb-loading');
+  el.textContent = fallback;
 }
 
 /** Clicking a rendered widget puts the cursor into its source. */
@@ -174,12 +250,19 @@ class MathWidget extends WidgetType {
     const el = document.createElement(this.block ? 'div' : 'span');
     el.className = this.display ? 'cb-math cb-math-display' : 'cb-math cb-math-inline';
     // Block equations are laid out at full width so numbering sits at the margin.
-    const kind = this.block ? 'block' : 'math';
-    const render = () => (this.block ? renderBlock : renderMath)(this.src, currentStyle, this.preamble);
-    fill(el, paintId(kind, this.src, this.preamble, this.key), () => renderedBefore(kind, this.src, currentStyle, this.preamble), render, view, sourceOf(this.src));
+    fill(el, this.block ? 'block' : 'math', this, view);
     selectOnClick(el, view, this.block ? 0 : 1);
     if (!this.display) fitHighlight(el);
     return el;
+  }
+  /** The same equation with another number or other rules: the old render stays until the new one is ready. */
+  updateDOM(el: HTMLElement, view: EditorView, from: MathWidget) {
+    if (from.display !== this.display || from.block !== this.block || sourceOf(from.src) !== sourceOf(this.src)) return false;
+    fill(el, this.block ? 'block' : 'math', this, view);
+    return true;
+  }
+  destroy(el: HTMLElement) {
+    leave(el);
   }
   ignoreEvent() {
     return true;
@@ -201,10 +284,22 @@ class BlockWidget extends WidgetType {
   toDOM(view: EditorView) {
     const el = document.createElement('div');
     el.className = this.preview ? 'cb-block cb-preview' : 'cb-block';
-    const render = () => renderBlock(this.src, currentStyle, this.preamble);
-    fill(el, paintId('block', this.src, this.preamble, this.key), () => renderedBefore('block', this.src, currentStyle, this.preamble), render, view, sourceOf(this.src));
+    fill(el, 'block', this, view);
     if (!this.preview) selectOnClick(el, view, 0);
     return el;
+  }
+  /**
+   * The old render stays until the new one is ready: below the source being
+   * typed in, and for the same source with other rules. Not for any other
+   * block, which would show up in the place of this one.
+   */
+  updateDOM(el: HTMLElement, view: EditorView, from: BlockWidget) {
+    if (from.preview !== this.preview || (!this.preview && sourceOf(from.src) !== sourceOf(this.src))) return false;
+    fill(el, 'block', this, view);
+    return true;
+  }
+  destroy(el: HTMLElement) {
+    leave(el);
   }
   ignoreEvent() {
     return !this.preview;
@@ -458,16 +553,12 @@ class OutputWidget extends WidgetType {
   private paint(el: HTMLElement, view: EditorView) {
     el.className = 'cb-block cb-output' + (this.stale ? ' cb-output-stale' : '');
     el.title = this.stale ? 'The cell changed since this output was produced' : '';
-    const token = (el.dataset.render = String(Number(el.dataset.render ?? 0) + 1));
+    const style = currentStyle;
     const id = paintId('block', this.src, this.preamble, this.key);
-    const done = painted.get(id);
-    if (done) return this.show(el, done);
-    renderBlock(this.src, currentStyle, this.preamble).then((res) => {
-      remember(id, res);
-      if (el.dataset.render !== token) return; // a newer output replaced it
-      this.show(el, res);
-      view.requestMeasure();
-    });
+    renderInto(el, { id, run: () => renderBlock(this.src, style, this.preamble), paint: (res) => this.show(el, res) }, view);
+  }
+  destroy(el: HTMLElement) {
+    leave(el);
   }
   private show(el: HTMLElement, res: RenderResult) {
     if ('svg' in res) {
@@ -1281,6 +1372,7 @@ function inlinePreviewView(view: EditorView): TooltipView {
   let blank = 0; // the last one with nothing between the `$`s
   let makeRoom = true;
   let cursorTop: number | null = null; // as of the last measure
+  const renders = latestOnly();
 
   const show = (res: RenderResult | null) => {
     dom.classList.toggle('cb-math-tip-empty', !res);
@@ -1299,6 +1391,7 @@ function inlinePreviewView(view: EditorView): TooltipView {
     const edit = state.field(inlineMathPreview);
     if (!edit || edit.id === id) return;
     id = edit.id;
+    renders.drop();
     const n = ++asked;
     if (/^\$\s*\$$/.test(sourceOf(edit.src))) {
       good = 0;
@@ -1316,7 +1409,9 @@ function inlinePreviewView(view: EditorView): TooltipView {
     const ready = painted.get(id);
     if (ready) return done(ready);
     const started = id;
-    void renderMath(edit.src, currentStyle, edit.preamble).then((res) => {
+    const style = currentStyle;
+    renders.ask(async () => {
+      const res = await renderMath(edit.src, style, edit.preamble);
       remember(started, res);
       if (dom.isConnected) done(res);
     });

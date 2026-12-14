@@ -14,7 +14,7 @@ vi.mock('../../../src/typst/render', () => ({
 }));
 
 const { editorExtensions } = await import('../../../src/editor/setup');
-const { renderMath } = await import('../../../src/typst/render');
+const { renderBlock, renderMath } = await import('../../../src/typst/render');
 const { parse } = await import('../../../src/typst/parse');
 const { inCurrentStyle, livePreview, outline, refreshRender } = await import('../../../src/editor/livePreview');
 
@@ -201,17 +201,104 @@ describe('preview of the inline equation being edited', () => {
     expect(shown()).toBeNull();
   });
 
-  it('a late result never replaces a newer one', async () => {
+  it('compiles one version at a time, then only the latest', async () => {
     const waiting = new Map<string, () => void>();
     vi.mocked(renderMath).mockImplementation((src) => new Promise((r) => waiting.set(src, () => void compile(src).then(r))));
     const v = make('$x6$', 3);
     await type(v, 3, 3, 'a');
     await type(v, 4, 4, 'b');
-    for (const src of ['$x6a$', '$x6ab$', '$x6$']) {
-      waiting.get(src)!();
-      await settle();
-      expect(shown()).toBe(src === '$x6$' ? '$x6ab$' : src);
-    }
+    expect([...waiting.keys()]).toEqual(['$x6$']);
+    waiting.get('$x6$')!();
+    await settle();
+    expect(shown()).toBe('$x6$');
+    expect([...waiting.keys()]).toEqual(['$x6$', '$x6ab$']);
+    waiting.get('$x6ab$')!();
+    await settle();
+    expect(shown()).toBe('$x6ab$');
+  });
+});
+
+describe('rendered blocks while they change', () => {
+  const settle = () => new Promise((r) => setTimeout(r));
+  let waiting: Map<string, (res?: { error: string }) => void>;
+  beforeEach(() => {
+    waiting = new Map();
+    vi.mocked(renderBlock).mockImplementation((src) => new Promise((r) => waiting.set(src, (res) => r(res ?? { svg: `<svg data-src="${src}"></svg>` }))));
+  });
+  afterEach(() => void vi.mocked(renderBlock).mockReset());
+  const block = () => document.querySelector<HTMLElement>('.cb-block')!;
+  const shown = () => block().querySelector('svg')?.getAttribute('data-src') ?? block().textContent;
+  const finish = async (src: string, res?: { error: string }) => {
+    waiting.get(src)!(res);
+    waiting.delete(src);
+    await settle();
+  };
+  const at = (v: EditorView, text: string) => v.state.doc.toString().indexOf(text);
+  const type = (v: EditorView, pos: number, insert: string) => v.dispatch({ changes: { from: pos, insert }, selection: { anchor: pos + insert.length } });
+
+  it('keeps the last render below the source, and skips versions typed over', async () => {
+    const v = make('#rect[a1]\n\nend', 8);
+    expect(shown()).toBe('#rect[a1]'); // the source, until there is a render
+    await finish('#rect[a1]');
+    const el = block();
+    for (const c of 'xyz') type(v, at(v, ']'), c);
+    await settle();
+    expect(block()).toBe(el);
+    expect(el.classList.contains('cb-loading')).toBe(false);
+    expect(shown()).toBe('#rect[a1]');
+    expect([...waiting.keys()]).toEqual(['#rect[a1x]']);
+    await finish('#rect[a1x]');
+    expect(shown()).toBe('#rect[a1x]'); // older than the source, but newer than what was there
+    expect([...waiting.keys()]).toEqual(['#rect[a1xyz]']);
+    await finish('#rect[a1xyz]');
+    expect(shown()).toBe('#rect[a1xyz]');
+  });
+
+  it('shows the error of the current version only', async () => {
+    const v = make('#rect[b1]\n\nend', 8);
+    await finish('#rect[b1]');
+    type(v, 8, 'x');
+    type(v, 9, 'y');
+    await finish('#rect[b1x]', { error: 'old' });
+    expect(shown()).toBe('#rect[b1]');
+    await finish('#rect[b1xy]', { error: 'now' });
+    expect(block().querySelector('.cb-error-msg')!.textContent).toBe('now');
+    type(v, 10, 'z');
+    await finish('#rect[b1xyz]');
+    expect(shown()).toBe('#rect[b1xyz]');
+    expect(block().classList.contains('cb-error')).toBe(false);
+  });
+
+  it('a version rendered before shows at once, whatever still compiles', async () => {
+    const v = make('#rect[c1]\n\nend', 8);
+    await finish('#rect[c1]');
+    type(v, 8, 'x');
+    v.dispatch({ changes: { from: 8, to: 9 } });
+    expect(shown()).toBe('#rect[c1]');
+    await finish('#rect[c1x]');
+    expect(shown()).toBe('#rect[c1]');
+  });
+
+  it('holds a block whose rules change, but never shows one block in place of another', async () => {
+    const v = make('#let k = 1\n\n#rect[d1]\n\n#rect[d2]\n\nend', 10);
+    await finish('#rect[d1]');
+    await finish('#rect[d2]');
+    const html = () => [...document.querySelectorAll('.cb-block')].map((e) => e.querySelector('svg')?.getAttribute('data-src') ?? `source ${e.textContent}`);
+    v.dispatch({ changes: { from: 9, to: 10, insert: '2' }, selection: { anchor: v.state.doc.length } });
+    expect(html()).toEqual(['#rect[d1]', '#rect[d2]']);
+    expect([...waiting.keys()]).toEqual(['#rect[d1]', '#rect[d2]']);
+    v.dispatch({ changes: { from: at(v, 'd1'), to: at(v, 'd1') + 2, insert: 'd3' } });
+    expect(html()).toEqual(['source #rect[d3]', '#rect[d2]']);
+  });
+
+  it('forgets what a block that left the note was waiting for', async () => {
+    const v = make('#rect[e1]\n\nend', 8);
+    await finish('#rect[e1]');
+    type(v, 8, 'x');
+    type(v, 9, 'y');
+    v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: 'nothing' } });
+    await finish('#rect[e1x]');
+    expect(waiting.size).toBe(0);
   });
 });
 

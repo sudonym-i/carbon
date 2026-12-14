@@ -10,6 +10,7 @@
 import type { CompileRequest, CompileResult } from './engine';
 import type { EngineCall, EngineReply, EngineRequest } from './engine.worker';
 import type { OpenDocument, PageSvgs, PagesRequest } from './pages';
+import { Lru } from './lru';
 import { openSaved, savedSvg, saveSvg } from './saved';
 
 export { bundledFonts } from './fonts';
@@ -75,6 +76,7 @@ function resetAssets() {
   assets.clear();
   lastDocument = null;
   cache.clear();
+  pending.clear();
   assetsVersion++;
 }
 
@@ -83,6 +85,7 @@ export function invalidateAsset(path: string): boolean {
   if (!assets.delete(path)) return false;
   forget(path);
   cache.clear();
+  pending.clear();
   assetsVersion++;
   return true;
 }
@@ -410,8 +413,10 @@ function pump() {
   }
 }
 
-const cache = new Map<string, Promise<RenderResult>>();
-const MAX_CACHE = 500;
+/** Snippets that compile now or wait to. */
+const pending = new Map<string, Promise<RenderResult>>();
+/** Rendered snippets, up to this many characters of SVG and source. */
+const cache = new Lru<RenderResult>(32e6);
 
 const asRender = (r: CompileResult): RenderResult => ('error' in r ? r : 'svg' in r ? r : { error: 'Unexpected PDF output' });
 
@@ -473,7 +478,10 @@ function compileSvg(rules: string, src: string): Promise<RenderResult> {
   const mainContent = `${rules}\n${src}`;
   const key = `${dir}|${mainContent}`;
   const hit = cache.get(key);
-  if (hit) return hit;
+  if (hit) return Promise.resolve(hit);
+  const same = pending.get(key);
+  if (same) return same;
+  const version = assetsVersion;
   const p = schedule('interactive', async (): Promise<RenderResult> => {
     // At launch, look at what is kept before compiling, but only for as long
     // as the compiler needs to load anyway.
@@ -481,13 +489,17 @@ function compileSvg(rules: string, src: string): Promise<RenderResult> {
     const saved = savedSvg(rules, src);
     if (saved !== undefined) return { svg: saved };
     const r = asRender(await compileWith({ format: 'svg', mainContent, dir }));
-    if ('svg' in r) saveSvg(rules, src, r.svg);
     // Errors are not cached: the error may be a file that appears later.
-    else if (cache.get(key) === p) cache.delete(key);
+    if ('svg' in r) {
+      saveSvg(rules, src, r.svg);
+      // Nor is what may show a file as it was before it changed.
+      if (version === assetsVersion) cache.set(key, r, r.svg.length);
+    }
     return r;
   });
-  if (cache.size > MAX_CACHE) cache.delete(cache.keys().next().value!);
-  cache.set(key, p);
+  pending.set(key, p);
+  const settled = () => void (pending.get(key) === p && pending.delete(key));
+  p.then(settled, settled);
   return p;
 }
 
