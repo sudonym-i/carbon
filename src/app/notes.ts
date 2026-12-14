@@ -1,6 +1,6 @@
 /** Opening, creating, renaming and deleting notes; autosave; watching the folder. */
 import { EditorState, type TransactionSpec } from '@codemirror/state';
-import { watch, type UnwatchFn } from '@tauri-apps/plugin-fs';
+import { watch, type UnwatchFn, type WatchEvent } from '@tauri-apps/plugin-fs';
 import { editorExtensions } from '../editor/setup';
 import { imagePaste } from './images';
 import { milestonePainted } from './launch';
@@ -488,22 +488,52 @@ function toRel(v: Vault, abs: string): string | null {
   return abs.slice(root.length + 1).replace(/\\/g, '/');
 }
 
+/**
+ * What an event says happened: `content` (written, or only looked at),
+ * `created`, or `moved` for anything that can make an entry go away (removed,
+ * renamed, or not known).
+ */
+function changeKind({ type }: WatchEvent): 'content' | 'created' | 'moved' {
+  if (typeof type !== 'object') return 'moved';
+  if ('access' in type) return 'content';
+  if ('modify' in type) return type.modify.kind === 'rename' ? 'moved' : 'content';
+  return 'create' in type ? 'created' : 'moved';
+}
+
+/** Entries the file tree never shows: hidden ones (`.venv`, `.carbon`, …) and `node_modules`. */
+const unlisted = (rel: string) => rel.split('/').some((part) => part.startsWith('.') || part === 'node_modules');
+
+/**
+ * Whether an event can change which notes and folders there are. Above all not
+ * for a note that was only written to, which every autosave reports.
+ */
+function changesListing(v: Vault, abs: string, kind: ReturnType<typeof changeKind>): boolean {
+  const rel = toRel(v, abs);
+  if (rel === null) return kind !== 'content'; // the folder itself
+  if (unlisted(rel)) return false;
+  if (files.get().includes(rel)) return kind === 'moved';
+  return kind !== 'content' || rel.endsWith('.typ');
+}
+
+/** An open note is gone from disk: close its tabs. */
+async function closeGone(rel: string) {
+  states.delete(rel);
+  known.delete(rel);
+  for (const t of tabs.get().filter((t) => t.path === rel)) await closeTab(t.id);
+  toast(`“${displayName(rel)}” was deleted or moved outside Carbon.`, { title: 'Note closed' });
+}
+
 /** Bring Carbon in line with changes made on disk by something else. */
-async function onDiskChange(v: Vault, paths: string[]) {
+async function onDiskChange(v: Vault, paths: string[], listing: boolean) {
   if (vault.get() !== v) return;
-  await refreshFiles();
-  const list = files.get();
+  if (listing) await refreshFiles();
   const changed = new Set(paths.map((p) => toRel(v, p)).filter((p): p is string => !!p));
   // An image a note shows changed: re-render it.
   if ([...changed].map(invalidateAsset).some(Boolean)) refreshAssets();
   for (const rel of changed) {
     if (!states.has(rel)) continue;
-    // Gone from disk: close its tabs.
-    if (!list.includes(rel)) {
-      states.delete(rel);
-      known.delete(rel);
-      for (const t of tabs.get().filter((t) => t.path === rel)) await closeTab(t.id);
-      toast(`“${displayName(rel)}” was deleted or moved outside Carbon.`, { title: 'Note closed' });
+    if (!files.get().includes(rel)) {
+      await closeGone(rel);
       continue;
     }
     if (pendingSave?.path === rel) continue; // unsaved typing wins; it will be written shortly
@@ -511,10 +541,13 @@ async function onDiskChange(v: Vault, paths: string[]) {
     try {
       disk = await v.read(rel);
     } catch {
+      // Unreadable, or gone after all.
+      if (!listing) await refreshFiles();
+      if (!files.get().includes(rel) && states.has(rel)) await closeGone(rel);
       continue;
     }
-    const state = states.get(rel)!;
-    if (disk === known.get(rel) || disk === state.doc.toString()) continue;
+    const state = states.get(rel);
+    if (!state || disk === known.get(rel) || disk === state.doc.toString()) continue;
     known.set(rel, disk);
     if (rel === current.get()) {
       // Replace in place so undo can step back to the previous version.
@@ -528,18 +561,47 @@ async function onDiskChange(v: Vault, paths: string[]) {
   }
 }
 
+/** Shortest time between two passes over a burst of events (an unpacked archive, a package install). */
+const WATCH_INTERVAL = 100;
+
+/** Events arrive one by one; the ones that come in during a pass are handled together in the next. */
+function diskChanges(v: Vault, failed: (e: unknown) => void): (e: WatchEvent) => void {
+  let paths = new Set<string>();
+  let listing = false;
+  let busy = false;
+  const run = async () => {
+    busy = true;
+    while (paths.size && vault.get() === v) {
+      const batch = [...paths];
+      const scan = listing;
+      paths = new Set();
+      listing = false;
+      await onDiskChange(v, batch, scan).catch(failed);
+      await new Promise((r) => setTimeout(r, WATCH_INTERVAL));
+    }
+    busy = false;
+  };
+  return (e) => {
+    const kind = changeKind(e);
+    for (const p of e.paths) {
+      paths.add(p);
+      listing ||= changesListing(v, p, kind);
+    }
+    if (!busy) void run();
+  };
+}
+
 async function startWatching(v: Vault) {
   try {
     const target = v instanceof FileVault ? v.path : v.root;
     let warned = false;
-    const onEvent = (paths: string[]) =>
-      onDiskChange(v, paths).catch((e) => {
-        // Typically the folder itself was deleted or moved: say so once, keep the open notes.
-        if (warned || vault.get() !== v) return;
-        warned = true;
-        toast(String((e as Error)?.message ?? e), { kind: 'error', title: `“${v.name}” is no longer available` });
-      });
-    const stop = await watch(target, (e) => onEvent(e.paths), { recursive: v.kind === 'folder', delayMs: 300 });
+    const onEvent = diskChanges(v, (e) => {
+      // Typically the folder itself was deleted or moved: say so once, keep the open notes.
+      if (warned || vault.get() !== v) return;
+      warned = true;
+      toast(String((e as Error)?.message ?? e), { kind: 'error', title: `“${v.name}” is no longer available` });
+    });
+    const stop = await watch(target, onEvent, { recursive: v.kind === 'folder', delayMs: 300 });
     if (vault.get() === v) unwatch = stop;
     else stop();
   } catch (e) {
