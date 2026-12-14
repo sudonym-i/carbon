@@ -159,6 +159,18 @@ export function createFakeTauri(win: any): FakeTauri {
         return null;
       case 'launch_milestones':
         return null;
+      case 'scan_folder': {
+        const out: { files: string[]; folders: string[] } = { files: [], folders: [] };
+        const walk = (dir: string, prefix: string) => {
+          for (const e of fs.readDir(dir)) {
+            if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+            if (e.isDirectory) (out.folders.push(prefix + e.name), walk(`${dir}/${e.name}`, `${prefix}${e.name}/`));
+            else if (e.name.endsWith('.typ')) out.files.push(prefix + e.name);
+          }
+        };
+        walk(args.path, '');
+        return out;
+      }
       case 'take_opened_paths': {
         const p = fake.openedPaths;
         fake.openedPaths = [];

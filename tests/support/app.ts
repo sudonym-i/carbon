@@ -71,6 +71,9 @@ async function shutDownPrevious() {
   } catch {
     // never initialised
   }
+  // Booting can finish without ever yielding to timers, so let the old app's
+  // zero-delay ones run (a drag's click guard would swallow the next click).
+  await new Promise((r) => setTimeout(r, 0));
 }
 
 export async function bootApp(opts: BootOptions = {}): Promise<App> {

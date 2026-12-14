@@ -1,4 +1,5 @@
 mod kernel;
+mod scan;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -81,6 +82,7 @@ pub fn run() {
       launch_milestones,
       take_opened_paths,
       open_folder,
+      scan::scan_folder,
       kernel::python_check,
       kernel::pip_run,
       kernel::pip_list,

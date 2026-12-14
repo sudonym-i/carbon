@@ -4,7 +4,8 @@
  *  - FileVault: a single `.typ` file opened on its own.
  * Paths handed to and from a vault are relative to `root`, with `/` separators.
  */
-import { exists, mkdir, readDir, readFile, readTextFile, remove, rename, writeFile, writeTextFile } from '@tauri-apps/plugin-fs';
+import { invoke } from '@tauri-apps/api/core';
+import { exists, mkdir, readFile, readTextFile, remove, rename, writeFile, writeTextFile } from '@tauri-apps/plugin-fs';
 
 export interface Vault {
   readonly kind: 'folder' | 'file';
@@ -28,6 +29,9 @@ export interface Vault {
   /** Delete a folder and everything in it. */
   removeDir(path: string): Promise<void>;
 }
+
+/** Same order as `localeCompare`, without setting up a collator per comparison. */
+const byName = new Intl.Collator().compare;
 
 const sep = (p: string) => (p.includes('\\') && !p.includes('/') ? '\\' : '/');
 const trimEnd = (p: string) => (p.length > 1 ? p.replace(/[\\/]+$/, '') : p);
@@ -60,22 +64,7 @@ export class FolderVault implements Vault {
     return (await this.scan()).files;
   }
   async scan() {
-    const files: string[] = [];
-    const folders: string[] = [];
-    const walk = async (rel: string) => {
-      const entries = await readDir(rel ? this.abs(rel) : this.root);
-      await Promise.all(
-        entries.map(async (e) => {
-          if (e.name.startsWith('.') || e.name === 'node_modules') return;
-          if (e.isDirectory) {
-            folders.push(rel + e.name);
-            await walk(`${rel}${e.name}/`);
-          } else if (e.isFile && e.name.endsWith('.typ')) files.push(rel + e.name);
-        }),
-      );
-    };
-    await walk('');
-    const byName = (a: string, b: string) => a.localeCompare(b);
+    const { files, folders } = await invoke<{ files: string[]; folders: string[] }>('scan_folder', { path: this.root });
     return { files: files.sort(byName), folders: folders.sort(byName) };
   }
   read(path: string) {
