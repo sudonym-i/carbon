@@ -24,7 +24,8 @@ export const appendStream = StateEffect.define<{ id: string; text: string }>();
 export const endRun = StateEffect.define<string>();
 export const setPrompt = StateEffect.define<{ id: string; prompt: RunInfo['prompt'] }>();
 
-const MAX_STREAM = 20000;
+/** How much of the end of a running cell's output is shown. */
+export const MAX_STREAM = 20000;
 
 export const runs = StateField.define<RunInfo[]>({
   create: () => [],
