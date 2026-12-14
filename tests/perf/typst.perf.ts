@@ -47,8 +47,8 @@ describe('typst', () => {
     let pages = 0;
     results['pages showcase'] = summarize(
       await time(async () => {
-        const r = await render.renderPages(fresh(showcase), tpl);
-        if ('svg' in r) pages = (r.svg.match(/class="typst-page"/g) ?? []).length;
+        const r = await render.openPages(fresh(showcase), tpl, [0, 1, 2]);
+        if (!('error' in r)) pages = r.sizes.length;
       }, 5),
       'ms',
     );
@@ -83,9 +83,9 @@ describe('typst', () => {
     let error = '';
     results['pages long doc'] = summarize(
       await time(async () => {
-        const r = await render.renderPages(fresh(long), tpl);
+        const r = await render.openPages(fresh(long), tpl, [0, 1, 2]);
         if ('error' in r) error = r.error;
-        if ('svg' in r) (pages = (r.svg.match(/class="typst-page"/g) ?? []).length), (size = r.svg.length / 1024);
+        else (pages = r.sizes.length), (size = JSON.stringify(r).length / 1024);
       }, 3),
       'ms',
     );

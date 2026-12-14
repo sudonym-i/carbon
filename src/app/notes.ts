@@ -1,11 +1,14 @@
 /** Opening, creating, renaming and deleting notes; autosave; watching the folder. */
 import { EditorState, type TransactionSpec } from '@codemirror/state';
-import { watch, type UnwatchFn } from '@tauri-apps/plugin-fs';
+import { Channel, invoke, Resource } from '@tauri-apps/api/core';
+import type { WatchEvent } from '@tauri-apps/plugin-fs';
+import { inCurrentStyle, measureStyle } from '../editor/livePreview';
 import { editorExtensions } from '../editor/setup';
 import { imagePaste } from './images';
+import { milestonePainted } from './launch';
 import { invalidateAsset, setAssetLoader, setNoteDir } from '../typst/render';
-import { FileVault, Vault } from '../vault';
-import { activeTab, current, dirOf, displayName, editorState, files, folders, requireVault, saveStatus, store, Tab, tabs, vault, vaultKey, view } from './state';
+import { FileVault, inOrder, Listing, Vault } from '../vault';
+import { activeTab, batch, current, dirOf, displayName, editorState, files, folders, requireVault, saveStatus, store, Tab, tabs, vault, vaultKey, view } from './state';
 import { confirmDialog, toast } from './ui';
 
 const states = new Map<string, EditorState>(); // keeps undo history & cursor per note
@@ -51,11 +54,17 @@ async function flushSave() {
   }
 }
 
+const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+const listVault = async (v: Vault | null): Promise<Listing> => (v ? v.scan() : { files: [], folders: [] });
+
 async function refreshFiles() {
-  const v = vault.get();
-  const scan = v ? await v.scan() : { files: [], folders: [] };
-  files.set(scan.files);
-  folders.set(scan.folders);
+  const scan = await listVault(vault.get());
+  // Most passes find nothing new: leave the file tree alone then.
+  batch(() => {
+    if (!sameList(files.get(), scan.files)) files.set(scan.files);
+    if (!sameList(folders.get(), scan.folders)) folders.set(scan.folders);
+  });
 }
 
 /** Notes can only be created, renamed or deleted in a folder. */
@@ -75,6 +84,16 @@ export function setStartRename(fn: () => void) {
 let refreshAssets = () => {};
 export function setRefreshAssets(fn: () => void) {
   refreshAssets = fn;
+}
+
+/**
+ * Read a vault's Typst settings; what it returns applies them (set by
+ * settings.ts). Split in two so they are in place before the first note shows:
+ * its equations would otherwise compile with the wrong rules, and then again.
+ */
+let readSettings: (v: Vault | null, stored?: string | null) => Promise<() => void> = async () => () => {};
+export function setReadSettings(fn: typeof readSettings) {
+  readSettings = fn;
 }
 
 /** Focus the editor unless the reading view is showing (set by reading.ts). */
@@ -121,28 +140,36 @@ function saveTabs() {
   store.set(vaultKey('tabs'), JSON.stringify({ paths: list.map((t) => t.path), active: list.findIndex((t) => t.id === activeTab.get()) }));
 }
 
+/** The note the launch already read. Only for the first thing shown: it can be out of date later. */
+let preread: { path: string; text: string } | null = null;
+
 /** Show a note (or nothing, for an empty tab) in the editor. */
 async function show(path: string | null) {
   if (pendingSave) await flushSave();
   saveStatus.set('');
+  const ready = preread;
+  preread = null;
   if (path === null) {
     current.set(null);
     editorState.set(null);
     return;
   }
   let state = states.get(path);
+  let text: string | undefined;
   if (!state) {
-    const text = await requireVault().read(path);
+    text = ready?.path === path ? ready.text : await requireVault().read(path);
     known.set(path, text);
-    state = newState(text);
-    states.set(path, state);
   }
+  measureStyle(view());
+  state = state ? inCurrentStyle(state) : newState(text!);
+  states.set(path, state);
   store.set(vaultKey('last'), path);
   // Before setState: widgets render right away and resolve images against it.
   setNoteDir(dirOf(path));
   view().setState(state);
   current.set(path);
   editorState.set(state);
+  milestonePainted('note');
 }
 
 /** Open a note in the active tab, or switch to the tab that already shows it. */
@@ -196,9 +223,23 @@ export async function closeTab(id = activeTab.get()) {
   else saveTabs();
 }
 
+const savedTabs = (key: string) => JSON.parse(store.get(key) ?? 'null') as { paths: (string | null)[]; active: number } | null;
+
+/** The notes opening the vault at `root` would show, best first (some may be gone). */
+export function lastShown(root: string): string[] {
+  let active: string | null | undefined;
+  try {
+    const saved = savedTabs(`tabs:${root}`);
+    active = saved?.paths?.[saved.active];
+  } catch {
+    /* corrupt: not restored either */
+  }
+  return [active, store.get(`last:${root}`)].filter((p): p is string => typeof p === 'string');
+}
+
 function restoreTabs(list: string[]): boolean {
   try {
-    const saved = JSON.parse(store.get(vaultKey('tabs')) ?? 'null') as { paths: (string | null)[]; active: number } | null;
+    const saved = savedTabs(vaultKey('tabs'));
     if (!saved?.paths?.length) return false;
     const seen = new Set<string>();
     const restored: Tab[] = [];
@@ -477,7 +518,7 @@ export async function deleteFolder(dir: string) {
 
 // ---------------------------------------------------------------- watching
 
-let unwatch: UnwatchFn | null = null;
+let unwatch: (() => void) | null = null;
 
 function toRel(v: Vault, abs: string): string | null {
   if (v instanceof FileVault) return abs === v.path ? v.file : null;
@@ -486,22 +527,52 @@ function toRel(v: Vault, abs: string): string | null {
   return abs.slice(root.length + 1).replace(/\\/g, '/');
 }
 
+/**
+ * What an event says happened: `content` (written, or only looked at),
+ * `created`, or `moved` for anything that can make an entry go away (removed,
+ * renamed, or not known).
+ */
+function changeKind({ type }: WatchEvent): 'content' | 'created' | 'moved' {
+  if (typeof type !== 'object') return 'moved';
+  if ('access' in type) return 'content';
+  if ('modify' in type) return type.modify.kind === 'rename' ? 'moved' : 'content';
+  return 'create' in type ? 'created' : 'moved';
+}
+
+/** Entries the file tree never shows: hidden ones (`.venv`, `.carbon`, …) and `node_modules`. */
+const unlisted = (rel: string) => rel.split('/').some((part) => part.startsWith('.') || part === 'node_modules');
+
+/**
+ * Whether an event can change which notes and folders there are. Above all not
+ * for a note that was only written to, which every autosave reports.
+ */
+function changesListing(v: Vault, abs: string, kind: ReturnType<typeof changeKind>): boolean {
+  const rel = toRel(v, abs);
+  if (rel === null) return kind !== 'content'; // the folder itself
+  if (unlisted(rel)) return false;
+  if (files.get().includes(rel)) return kind === 'moved';
+  return kind !== 'content' || rel.endsWith('.typ');
+}
+
+/** An open note is gone from disk: close its tabs. */
+async function closeGone(rel: string) {
+  states.delete(rel);
+  known.delete(rel);
+  for (const t of tabs.get().filter((t) => t.path === rel)) await closeTab(t.id);
+  toast(`“${displayName(rel)}” was deleted or moved outside Carbon.`, { title: 'Note closed' });
+}
+
 /** Bring Carbon in line with changes made on disk by something else. */
-async function onDiskChange(v: Vault, paths: string[]) {
+async function onDiskChange(v: Vault, paths: string[], listing: boolean) {
   if (vault.get() !== v) return;
-  await refreshFiles();
-  const list = files.get();
+  if (listing) await refreshFiles();
   const changed = new Set(paths.map((p) => toRel(v, p)).filter((p): p is string => !!p));
   // An image a note shows changed: re-render it.
   if ([...changed].map(invalidateAsset).some(Boolean)) refreshAssets();
   for (const rel of changed) {
     if (!states.has(rel)) continue;
-    // Gone from disk: close its tabs.
-    if (!list.includes(rel)) {
-      states.delete(rel);
-      known.delete(rel);
-      for (const t of tabs.get().filter((t) => t.path === rel)) await closeTab(t.id);
-      toast(`“${displayName(rel)}” was deleted or moved outside Carbon.`, { title: 'Note closed' });
+    if (!files.get().includes(rel)) {
+      await closeGone(rel);
       continue;
     }
     if (pendingSave?.path === rel) continue; // unsaved typing wins; it will be written shortly
@@ -509,10 +580,13 @@ async function onDiskChange(v: Vault, paths: string[]) {
     try {
       disk = await v.read(rel);
     } catch {
+      // Unreadable, or gone after all.
+      if (!listing) await refreshFiles();
+      if (!files.get().includes(rel) && states.has(rel)) await closeGone(rel);
       continue;
     }
-    const state = states.get(rel)!;
-    if (disk === known.get(rel) || disk === state.doc.toString()) continue;
+    const state = states.get(rel);
+    if (!state || disk === known.get(rel) || disk === state.doc.toString()) continue;
     known.set(rel, disk);
     if (rel === current.get()) {
       // Replace in place so undo can step back to the previous version.
@@ -526,18 +600,51 @@ async function onDiskChange(v: Vault, paths: string[]) {
   }
 }
 
+/** Shortest time between two passes over a burst of events (an unpacked archive, a package install). */
+const WATCH_INTERVAL = 100;
+
+/** The ones that come in during a pass are handled together in the next. */
+function diskChanges(v: Vault, failed: (e: unknown) => void): (events: WatchEvent[]) => void {
+  let paths = new Set<string>();
+  let listing = false;
+  let busy = false;
+  const run = async () => {
+    busy = true;
+    while (paths.size && vault.get() === v) {
+      const batch = [...paths];
+      const scan = listing;
+      paths = new Set();
+      listing = false;
+      await onDiskChange(v, batch, scan).catch(failed);
+      await new Promise((r) => setTimeout(r, WATCH_INTERVAL));
+    }
+    busy = false;
+  };
+  return (events) => {
+    for (const e of events) {
+      const kind = changeKind(e);
+      for (const p of e.paths) {
+        paths.add(p);
+        listing ||= changesListing(v, p, kind);
+      }
+    }
+    if (!busy) void run();
+  };
+}
+
 async function startWatching(v: Vault) {
   try {
-    const target = v instanceof FileVault ? v.path : v.root;
+    const path = v instanceof FileVault ? v.path : v.root;
     let warned = false;
-    const onEvent = (paths: string[]) =>
-      onDiskChange(v, paths).catch((e) => {
-        // Typically the folder itself was deleted or moved: say so once, keep the open notes.
-        if (warned || vault.get() !== v) return;
-        warned = true;
-        toast(String((e as Error)?.message ?? e), { kind: 'error', title: `“${v.name}” is no longer available` });
-      });
-    const stop = await watch(target, (e) => onEvent(e.paths), { recursive: v.kind === 'folder', delayMs: 300 });
+    const onChange = new Channel<WatchEvent[]>();
+    onChange.onmessage = diskChanges(v, (e) => {
+      // Typically the folder itself was deleted or moved: say so once, keep the open notes.
+      if (warned || vault.get() !== v) return;
+      warned = true;
+      toast(String((e as Error)?.message ?? e), { kind: 'error', title: `“${v.name}” is no longer available` });
+    });
+    const watching = new Resource(await invoke<number>('watch_path', { path, recursive: v.kind === 'folder', delayMs: 300, onChange }));
+    const stop = () => void watching.close().catch(() => undefined);
     if (vault.get() === v) unwatch = stop;
     else stop();
   } catch (e) {
@@ -547,8 +654,15 @@ async function startWatching(v: Vault) {
 
 // ---------------------------------------------------------------- vaults
 
+/** What the launch already read of a vault (see src-tauri/src/boot.rs). */
+export interface Preread {
+  listing: Listing | null;
+  settings: string | null;
+  note: { path: string; text: string } | null;
+}
+
 /** Switch to another folder or file (or to none, which shows the start screen). */
-export async function loadVault(v: Vault | null) {
+export async function loadVault(v: Vault | null, ready?: Preread) {
   if (pendingSave) await flushSave();
   unwatch?.();
   unwatch = null;
@@ -558,12 +672,16 @@ export async function loadVault(v: Vault | null) {
   editorState.set(null);
   tabs.set([]);
   // Read the folder before switching, so a missing folder leaves things as they were.
-  const scan = v ? await v.scan() : { files: [], folders: [] };
+  const [scan, applySettings] = await Promise.all([ready?.listing ? inOrder(ready.listing) : listVault(v), readSettings(v, ready?.settings)]);
+  preread = ready?.note ?? null;
   const list = scan.files;
   vault.set(v);
   setAssetLoader(v ? (p) => v.readBytes(p) : null);
-  files.set(list);
-  folders.set(scan.folders);
+  applySettings();
+  batch(() => {
+    files.set(list);
+    folders.set(scan.folders);
+  });
   if (!v) return;
   startWatching(v);
   if (v instanceof FileVault) return openNote(v.file);

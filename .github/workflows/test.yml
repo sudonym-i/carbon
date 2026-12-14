@@ -81,6 +81,25 @@ jobs:
       - run: cargo test --manifest-path src-tauri/Cargo.toml
       - run: python -m unittest discover -s src-tauri/kernel/tests -v
 
+  # What does not depend on the runner's speed: IPC calls, compiles, bytes.
+  counts:
+    name: Performance counts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 12 }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '${{ env.NODE_VERSION }}'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm build && node scripts/bundle-size.mjs
+      - run: pnpm exec playwright test e2e/load.perf --project perf --workers 1
+        env: { CARBON_PERF: '1' }
+      - run: node scripts/perf-report.mjs --counts
+
   perf:
     name: Performance (report only)
     runs-on: ubuntu-latest
@@ -97,7 +116,8 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm exec vitest run --project perf
       - run: pnpm build && node scripts/bundle-size.mjs
-      - run: pnpm exec playwright test --project perf
+      - run: pnpm exec playwright test --project perf --workers 1
+        env: { CARBON_PERF: '1' }
       # Report only: shared runners are 4-5x slower than the machines the
       # budgets are set on and vary run to run, so breaches are shown in the
       # summary and as warnings instead of failing. `pnpm perf:report` locally

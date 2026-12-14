@@ -6,9 +6,10 @@
  */
 import { save } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
-import { readRenderStyle, refreshRender } from '../editor/livePreview';
+import { catchUpStyle, readRenderStyle, refreshRender } from '../editor/livePreview';
 import { icons } from '../icons';
-import { assetsKey, currentNoteDir, defaultsKey, exportPdf, renderPages, type RenderResult } from '../typst/render';
+import type { OpenDocument, PageSvgs } from '../typst/pages';
+import { documentKey, exportPdf, openPages, renderFirstPage, renderPages, type RenderResult } from '../typst/render';
 import { Template, templateById, templatePreamble, templates } from '../typst/templates';
 import { baseName, FolderVault, parentDir } from '../vault';
 import { $, h, icon } from './dom';
@@ -37,61 +38,11 @@ const preambleFor = (t: Template) => templatePreamble(t, displayName(current.get
 
 // ---------------------------------------------------------------- page layout
 
-interface Paged {
-  /** Shared `<style>` / `<defs>` the pages refer to (glyphs, clip paths). */
-  defs: SVGSVGElement;
-  pages: { el: SVGSVGElement; width: number; height: number }[];
-}
-
-/**
- * typst.ts output is not well-formed XML (its inline script has a bare `&&`),
- * so parse it as HTML like `innerHTML` does. Scripts in a template never run.
- */
+/** Parsed as HTML like `innerHTML` does, outside the document. */
 function parseSvg(svgText: string): SVGSVGElement {
   const tpl = document.createElement('template');
   tpl.innerHTML = svgText;
   return tpl.content.querySelector('svg')!;
-}
-
-/**
- * typst.ts returns one SVG with every page stacked edge to edge and no page
- * background. Split it into one SVG per page so each can be drawn as a sheet
- * of paper; the glyph definitions stay in one hidden SVG (ids are global to
- * the document, so `<use href="#g…">` in the pages still resolves).
- */
-function splitPages(svgText: string): Paged {
-  const root = parseSvg(svgText);
-  const ns = 'http://www.w3.org/2000/svg';
-  const pages: Paged['pages'] = [];
-  for (const g of [...root.children].filter((c) => c.classList.contains('typst-page'))) {
-    const width = Number(g.getAttribute('data-page-width')) || 595;
-    const height = Number(g.getAttribute('data-page-height')) || 842;
-    g.removeAttribute('transform');
-    const el = document.createElementNS(ns, 'svg');
-    el.setAttribute('viewBox', `0 0 ${width} ${height}`);
-    el.setAttribute('class', 'typst-doc');
-    el.append(g);
-    pages.push({ el, width, height });
-  }
-  root.querySelectorAll('script').forEach((s) => s.remove());
-  for (const a of ['viewBox', 'width', 'height', 'style', 'data-width', 'data-height']) root.removeAttribute(a);
-  root.setAttribute('class', 'typst-doc paper-defs');
-  root.setAttribute('aria-hidden', 'true');
-  return { defs: root, pages };
-}
-
-/** Page 1 alone, as a self-contained SVG (for template thumbnails). */
-function firstPage(svgText: string): SVGSVGElement | null {
-  const root = parseSvg(svgText);
-  const pages = [...root.children].filter((c) => c.classList.contains('typst-page'));
-  if (!pages.length) return null;
-  pages.slice(1).forEach((p) => p.remove());
-  root.querySelectorAll('script').forEach((s) => s.remove());
-  const w = pages[0].getAttribute('data-page-width') ?? '595';
-  const ht = pages[0].getAttribute('data-page-height') ?? '842';
-  root.setAttribute('viewBox', `0 0 ${w} ${ht}`);
-  for (const a of ['width', 'height', 'style']) root.removeAttribute(a);
-  return root;
 }
 
 const errorCallout = (msg: string) =>
@@ -145,36 +96,61 @@ export function openTemplatePicker() {
 // ---------------------------------------------------------------- rendering
 
 let renderSeq = 0;
-
-/**
- * Everything a compiled document depends on besides the template: the note,
- * its folder (relative images), the loaded vault files and its text. Vault
- * settings changes go through `refreshStyle`, which drops the caches.
- */
-const docKey = (src: string) => [current.get(), currentNoteDir(), defaultsKey(), assetsKey(), src].join('\u0000');
-
-/**
- * The last compiled preview. Only the SVG text is kept (one string, not the
- * hundreds of thousands of nodes it parses into), so reopening an unchanged
- * preview skips the compile.
- */
-let cached: { key: string; res: RenderResult } | null = null;
 /** Key of what `body` shows right now ('' when empty). */
 let shownKey = '';
-/** Attaches page SVGs as their sheets near the viewport. */
-let pageObserver: IntersectionObserver | null = null;
 /** Settles when the preview in flight (if any) is on screen; thumbnails wait for it. */
 let previewDone: Promise<void> = Promise.resolve();
+
+/** A page in the preview: a sheet of paper, which gets its SVG when it comes near the viewport. */
+interface Sheet {
+  el: HTMLElement;
+  /** `width x height` in pt. */
+  size: string;
+  svg: SVGSVGElement | null;
+  /** Document version `svg` is of. */
+  doc: number;
+}
+let sheets: Sheet[] = [];
+let stack: HTMLElement | null = null;
+/** The document version the sheets are for. */
+let shownDoc = -1;
+/** Sheets near the viewport, and what keeps track of them. */
+const near = new Set<Element>();
+let pageObserver: IntersectionObserver | null = null;
+
+/**
+ * Glyphs and clip paths that pages refer to, in one hidden SVG (ids are global
+ * to the document). The compiler sends each of them once, so they are kept
+ * while the preview is closed, and taken even from a render nobody waits for.
+ */
+let defs: SVGSVGElement | null = null;
+
+function addDefs(markup: string, fresh = false) {
+  if (fresh || !defs) {
+    const old = defs;
+    defs = parseSvg('<svg class="typst-doc paper-defs" aria-hidden="true"><defs></defs></svg>');
+    if (old?.isConnected) old.replaceWith(defs);
+  }
+  if (markup) defs.firstElementChild!.append(...parseSvg(`<svg>${markup}</svg>`).childNodes);
+}
 
 /** Empty the preview and let go of its DOM (hidden, or showing another note). */
 function clearReading() {
   renderSeq++; // a compile in flight no longer gets shown
-  pageObserver?.disconnect();
-  pageObserver = null;
+  clearSheets();
   shownKey = '';
   body.classList.remove('busy');
   body.replaceChildren();
   pageCount.textContent = '';
+}
+
+function clearSheets() {
+  pageObserver?.disconnect();
+  pageObserver = null;
+  near.clear();
+  sheets = [];
+  stack = null;
+  shownDoc = -1;
 }
 
 function renderReading(): Promise<void> {
@@ -183,62 +159,115 @@ function renderReading(): Promise<void> {
   return done;
 }
 
+/** Pages to render together with the document: the ones in view, or the first when nothing is. */
+function wanted(): number[] {
+  const inView = sheets.flatMap((s, i) => (near.has(s.el) ? [i] : []));
+  return inView.length ? inView : [0, 1, 2];
+}
+
+/** Compile the note and show its pages; what is on screen stays until they are ready. */
 async function renderReadingNow() {
   const seq = ++renderSeq;
   const src = view().state.doc.toString();
   const preamble = preambleFor(noteTemplate.get());
-  const key = `${preamble}\u0000${docKey(src)}`;
-  let res: RenderResult | null = key === shownKey ? null : cached?.key === key ? cached.res : null;
-  if (key !== shownKey && !res) {
+  const key = documentKey(src, preamble);
+  if (key !== shownKey) {
     body.classList.add('busy');
-    res = await renderPages(src, preamble);
+    const res = await openPages(src, preamble, wanted());
+    if (!('error' in res)) takeDefs(res);
     if (seq !== renderSeq) return; // a newer render superseded this one
-    cached = { key, res };
+    if ('error' in res) showError(res.error);
+    else showPagesOf(res);
+    shownKey = key;
   }
   body.classList.remove('busy');
-  if (!res) return; // already on screen
-  showResult(res);
-  shownKey = key;
 }
 
-function showResult(res: RenderResult) {
-  pageObserver?.disconnect();
-  pageObserver = null;
-  if ('error' in res) {
-    pageCount.textContent = '';
-    body.replaceChildren(h('div', { class: 'reading-page' }, errorCallout(res.error)));
-    return;
-  }
-  const { defs, pages } = splitPages(res.svg);
-  pageCount.textContent = `${pages.length} ${pages.length === 1 ? 'page' : 'pages'}`;
-  // Sheets start empty, sized like their page; each page's SVG goes in when
-  // it comes near the viewport, so a long document opens as fast as a short one.
-  const pending = new Map<Element, SVGSVGElement>();
-  const observer = (pageObserver = new IntersectionObserver(
-    (entries) => {
-      for (const e of entries) {
-        if (!e.isIntersecting) continue;
-        const el = pending.get(e.target);
-        observer.unobserve(e.target);
-        pending.delete(e.target);
-        if (el) e.target.prepend(el);
-      }
-    },
-    { root: body, rootMargin: '150% 0px' },
-  ));
-  const sheets = pages.map(({ el, width, height }, i) => {
-    // 1pt = 4/3 CSS px: pages show at their real size, scaled down to fit,
-    // then by the ⌘+/⌘- zoom shared with the editor.
-    const sheet = h(
-      'div',
-      { class: 'paper', style: `width: calc(min(100%, ${Math.round((width * 4) / 3)}px) * var(--doc-zoom, 1)); aspect-ratio: ${width} / ${height}`, 'aria-label': `Page ${i + 1}` },
-      h('span', { class: 'paper-num' }, String(i + 1)),
+/** Add a result's definitions; once, as a replaced render resolves with the same result as the newer one. */
+function takeDefs(res: PageSvgs & { fresh?: boolean }) {
+  if (res.fresh || res.defs) addDefs(res.defs, res.fresh);
+  res.defs = '';
+  res.fresh = false;
+}
+
+function showError(message: string) {
+  clearSheets();
+  pageCount.textContent = '';
+  body.replaceChildren(h('div', { class: 'reading-page' }, errorCallout(message)));
+}
+
+function showPagesOf(doc: OpenDocument) {
+  if (!stack) {
+    stack = h('div', { class: 'paper-stack' });
+    pageObserver = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) e.isIntersecting ? near.add(e.target) : near.delete(e.target);
+        void fillSheets();
+      },
+      { root: body, rootMargin: '150% 0px' },
     );
-    pending.set(sheet, el);
-    return sheet;
+    if (!defs) addDefs('');
+    body.replaceChildren(defs as unknown as Node, stack);
+  }
+  shownDoc = doc.id;
+  const n = doc.sizes.length;
+  pageCount.textContent = `${n} ${n === 1 ? 'page' : 'pages'}`;
+  for (const s of sheets.splice(n)) {
+    pageObserver!.unobserve(s.el);
+    near.delete(s.el);
+    s.el.remove();
+  }
+  doc.sizes.forEach(({ width, height }, i) => {
+    const sheet = (sheets[i] ??= newSheet(i));
+    const size = `${width}x${height}`;
+    if (sheet.size !== size) {
+      sheet.size = size;
+      // 1pt = 4/3 CSS px: pages show at their real size, scaled down to fit,
+      // then by the ⌘+/⌘- zoom shared with the editor.
+      sheet.el.style.cssText = `width: calc(min(100%, ${Math.round((width * 4) / 3)}px) * var(--doc-zoom, 1)); aspect-ratio: ${width} / ${height}`;
+    }
+    if (doc.svgs[i]) place(sheet, doc.svgs[i], doc.id);
+    // Out of view: rendered again when it comes back, rather than shown out of date.
+    else if (sheet.doc !== doc.id) (sheet.svg?.remove(), (sheet.svg = null));
   });
-  body.replaceChildren(defs as unknown as Node, h('div', { class: 'paper-stack' }, ...sheets));
-  sheets.forEach((s) => observer.observe(s));
+  void fillSheets();
+}
+
+function newSheet(i: number): Sheet {
+  const el = h('div', { class: 'paper', 'aria-label': `Page ${i + 1}` }, h('span', { class: 'paper-num' }, String(i + 1)));
+  stack!.append(el);
+  pageObserver!.observe(el);
+  return { el, size: '', svg: null, doc: -1 };
+}
+
+function place(sheet: Sheet, markup: string, doc: number) {
+  const svg = parseSvg(markup);
+  if (sheet.svg) sheet.svg.replaceWith(svg);
+  else sheet.el.prepend(svg);
+  sheet.svg = svg;
+  sheet.doc = doc;
+}
+
+/** Pages asked for and not here yet. */
+const asked = new Set<Sheet>();
+
+/** Render the pages near the viewport that are missing. */
+async function fillSheets() {
+  const doc = shownDoc;
+  const missing = sheets.flatMap((s, i) => (near.has(s.el) && s.doc !== doc && !asked.has(s) ? [i] : []));
+  if (!missing.length) return;
+  const waiting = missing.map((i) => sheets[i]);
+  waiting.forEach((s) => asked.add(s));
+  const res = await renderPages(doc, missing);
+  waiting.forEach((s) => asked.delete(s));
+  if (res) takeDefs(res);
+  if (doc !== shownDoc) return void (stack && fillSheets()); // asked for pages of the version before
+  if (res) return missing.forEach((i) => res.svgs[i] && place(sheets[i], res.svgs[i], doc));
+  // The compiler no longer has this document (its worker was restarted): open it again.
+  if (!body.classList.contains('busy')) {
+    shownKey = '';
+    void renderReading();
+  }
 }
 
 // ---------------------------------------------------------------- picker
@@ -252,11 +281,11 @@ let thumbsFor = '';
 /** Thumbnails compile one at a time, so editor equations can go in between. */
 let thumbQueue: Promise<unknown> = Promise.resolve();
 
-const firstPageMarkup = (res: RenderResult) => ('svg' in res ? (firstPage(res.svg)?.outerHTML ?? null) : null);
+const svgOf = (res: RenderResult) => ('svg' in res ? res.svg : null);
 
 function thumbnail(t: Template): Promise<string | null> {
   const src = view().state.doc.toString();
-  const base = docKey(src);
+  const base = `${current.get()}|${documentKey(src, '')}`;
   if (base !== thumbsFor) {
     thumbs.clear();
     thumbsFor = base;
@@ -264,13 +293,9 @@ function thumbnail(t: Template): Promise<string | null> {
   let p = thumbs.get(t.id);
   if (p) return p;
   const preamble = preambleFor(t);
-  // The open preview already compiled this exact document.
-  if (cached?.key === `${preamble}\u0000${base}`) p = Promise.resolve(firstPageMarkup(cached.res));
-  else {
-    // Behind the page preview, so the preview the user is waiting for comes first.
-    p = thumbQueue.then(() => previewDone).then(() => renderPages(src, preamble)).then(firstPageMarkup, () => null);
-    thumbQueue = p;
-  }
+  // Behind the page preview, so the preview the user is waiting for comes first.
+  p = thumbQueue.then(() => previewDone).then(() => renderFirstPage(src, preamble)).then(svgOf, () => null);
+  thumbQueue = p;
   thumbs.set(t.id, p);
   return p;
 }
@@ -356,10 +381,7 @@ function togglePicker() {
 /** Re-render all Typst output (after a theme or size change). */
 export function refreshStyle() {
   view().dispatch({ effects: refreshRender.of(readRenderStyle(view())) });
-  // Vault settings may have changed the exported document: compile afresh.
-  thumbs.clear();
-  cached = null;
-  shownKey = '';
+  // Vault settings may have changed the exported document.
   if (reading.get()) renderReading();
 }
 
@@ -475,6 +497,7 @@ export function initReading() {
       // Hidden pages would stay in the document while the user edits.
       clearReading();
       closePicker();
+      catchUpStyle(view());
       view().focus();
     }
   });
@@ -493,13 +516,12 @@ export function initReading() {
     }
   });
 
-  // Cached editor states may hold widgets rendered with an older style.
   current.subscribe((path) => {
     closePicker();
     clearReading();
     loadTemplate(path);
-    if (path) refreshStyle();
-    else reading.set(false);
+    if (!path) reading.set(false);
+    else if (reading.get()) renderReading();
   });
   vault.subscribe(() => loadTemplate(current.get()));
 }

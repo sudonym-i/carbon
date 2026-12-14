@@ -5,7 +5,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { exists, stat } from '@tauri-apps/plugin-fs';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { FileVault, FolderVault, fromRef, Vault, VaultRef, vaultRef } from '../vault';
-import { loadVault, openNote } from './notes';
+import { lastShown, loadVault, openNote, type Preread } from './notes';
 import { current, signal, store, vault } from './state';
 import { toast } from './ui';
 
@@ -29,9 +29,9 @@ export function forgetRecent(ref: VaultRef) {
   recent.set(recent.get().filter((r) => !same(r, ref)));
 }
 
-async function use(v: Vault) {
+async function use(v: Vault, ready?: Preread) {
   try {
-    await loadVault(v);
+    await loadVault(v, ready);
   } catch (e) {
     toast(String((e as Error).message ?? e), { kind: 'error', title: `Could not open “${v.name}”` });
     return false;
@@ -106,17 +106,31 @@ async function drainOpened(): Promise<boolean> {
   return paths.length > 0;
 }
 
-/** Launch: OS-provided paths first, else the last folder, else the start screen. */
-export async function initVaults() {
-  await listen('open-paths', () => drainOpened());
-  if (await drainOpened()) return;
+/** The folder or file that was open last. */
+function lastVault(): Vault | null {
   try {
     const last = JSON.parse(store.get('last-vault') || 'null') as VaultRef | null;
-    if (last && (await exists(last.path).catch(() => false))) {
-      if (await use(fromRef(last))) return;
-    }
+    return last && fromRef(last);
   } catch {
-    /* corrupt entry: fall through */
+    return null; // corrupt entry
   }
+}
+
+/** Launch: OS-provided paths first, else the last folder, else the start screen. */
+export async function initVaults() {
+  const listening = listen('open-paths', () => drainOpened());
+  await openAtLaunch();
+  // Anything handed over before Carbon was listening.
+  await listening;
+  await drainOpened();
+}
+
+async function openAtLaunch() {
+  const v = lastVault();
+  const last = v && { ...vaultRef(v), notes: lastShown(v.root) };
+  const boot = await invoke<{ opened: VaultRef[]; last: Preread | null }>('boot', { last }).catch(() => null);
+  for (const { path, kind } of boot?.opened ?? []) await openPath(path, kind);
+  if (boot?.opened.length) return;
+  if (v && boot?.last && (await use(v, boot.last))) return;
   await loadVault(null);
 }

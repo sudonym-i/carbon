@@ -9,6 +9,7 @@ vi.mock('../../src/typst/render', () => ({
   assetsKey: () => 0,
   defaultsKey: () => 0,
   currentNoteDir: () => '',
+  renderedBefore: () => undefined,
   renderMath: async () => ({ svg: '<svg></svg>' }),
   renderBlock: async () => ({ svg: '<svg></svg>' }),
 }));
@@ -21,7 +22,7 @@ const bench = (name: string, fn: () => unknown) => it(name, () => void (results[
 afterAll(() => record('editor', results));
 
 describe('editor', () => {
-  for (const kb of [20, 200]) {
+  for (const kb of [20, 200, 1000]) {
     const doc = EditorState.create({ doc: note(kb * 1000) }).doc;
     const ext = editorExtensions(() => {});
     bench(`decorations from scratch ${kb}KB`, () => EditorState.create({ doc, extensions: ext }).field(livePreview));

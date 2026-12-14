@@ -11,9 +11,11 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { ChangeSet, EditorState, Range, StateEffect, StateField, Text, Transaction } from '@codemirror/state';
 import { Decoration, DecorationSet, EditorView, showTooltip, Tooltip, TooltipView, ViewPlugin, ViewUpdate, WidgetType } from '@codemirror/view';
 import { collectPreamble, Edit, Node, parse, reparse } from '../typst/parse';
-import { assetsKey, currentNoteDir, defaultsKey, RenderResult, RenderStyle, renderBlock, renderMath } from '../typst/render';
+import { assetsKey, currentNoteDir, defaultsKey, RenderResult, RenderStyle, renderBlock, renderedBefore, renderMath } from '../typst/render';
+import { Lru } from '../typst/lru';
+import { milestonePainted } from '../app/launch';
 import { icons } from '../icons';
-import { Cell, collapseCR, findCells, isPython } from '../python/cells';
+import { Cell, collapseCR, findCells, isPython, startsOutput } from '../python/cells';
 import { cellRunner, RunInfo, runs } from '../python/status';
 
 // ---------------------------------------------------------------- render style
@@ -26,10 +28,12 @@ export const refreshRender = StateEffect.define<RenderStyle>();
 
 export function readRenderStyle(view: EditorView): RenderStyle {
   const cs = getComputedStyle(view.contentDOM);
+  // Hidden (behind the page preview), the editor has no width: keep the last one.
+  const width = view.contentDOM.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
   return {
     color: toHex(cs.color),
     size: parseFloat(cs.fontSize) || 16,
-    width: view.contentDOM.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) || 700,
+    width: width > 0 ? width : currentStyle.width,
   };
 }
 
@@ -63,15 +67,11 @@ function toHex(color: string): string {
  * Painting from here instead keeps a rebuilt widget at its real height from
  * the start.
  */
-const painted = new Map<string, RenderResult>();
-const MAX_PAINTED = 300;
+const painted = new Lru<RenderResult>(32e6);
 
 /** Errors are not kept: a missing file may turn up later. */
 function remember(id: string, res: RenderResult) {
-  if (!('svg' in res)) return;
-  painted.delete(id);
-  painted.set(id, res);
-  if (painted.size > MAX_PAINTED) painted.delete(painted.keys().next().value!);
+  if ('svg' in res) painted.set(id, res, res.svg.length);
 }
 
 /** Identifies one render: what kind, the snippet, its rules and the render style. */
@@ -81,6 +81,7 @@ function paintResult(el: HTMLElement, res: RenderResult, fallback: string) {
   el.classList.remove('cb-loading');
   if ('svg' in res) {
     el.innerHTML = res.svg;
+    milestonePainted('equation');
     el.classList.remove('cb-error');
   } else {
     el.classList.add('cb-error');
@@ -94,16 +95,95 @@ function paintResult(el: HTMLElement, res: RenderResult, fallback: string) {
   }
 }
 
-function fill(el: HTMLElement, id: string, render: () => Promise<RenderResult>, view: EditorView, fallback: string) {
-  const done = painted.get(id);
-  if (done) return paintResult(el, done, fallback);
-  el.classList.add('cb-loading');
-  el.textContent = fallback;
-  render().then((res) => {
+/**
+ * Runs one job at a time, and of those asked for meanwhile only the last. While
+ * typing in a figure that compiles slower than the keys come, this keeps old
+ * versions from queuing up in front of the one on screen.
+ */
+function latestOnly() {
+  type Job = () => Promise<unknown>;
+  let busy = false;
+  let next: Job | null = null;
+  const start = (job: Job) => {
+    busy = true;
+    const done = () => {
+      busy = false;
+      const after = next;
+      next = null;
+      if (after) start(after);
+    };
+    job().then(done, done);
+  };
+  return {
+    ask: (job: Job) => void (busy ? (next = job) : start(job)),
+    drop: () => void (next = null),
+    /** Whether a newer job waits for the running one. */
+    waiting: () => next !== null,
+  };
+}
+
+/** What a widget's element should show (a render's id), and its renders on the way. */
+const slots = new WeakMap<HTMLElement, { id: string; renders: ReturnType<typeof latestOnly> }>();
+
+interface Render {
+  id: string;
+  /** What an earlier launch rendered. */
+  before?: () => RenderResult | undefined;
+  run: () => Promise<RenderResult>;
+  paint: (res: RenderResult) => void;
+}
+
+/**
+ * Show a render in a widget's element, now if there is one; false when it has
+ * to compile first. Until then the element stays as it is, or shows the newest
+ * older version that compiles in the meantime.
+ */
+function renderInto(el: HTMLElement, { id, before, run, paint }: Render, view: EditorView): boolean {
+  let slot = slots.get(el);
+  if (!slot) slots.set(el, (slot = { id, renders: latestOnly() }));
+  const { renders } = slot;
+  slot.id = id;
+  renders.drop();
+  const done = painted.get(id) ?? before?.();
+  if (done) {
+    paint(done);
+    return true;
+  }
+  renders.ask(async () => {
+    const res = await run();
     remember(id, res);
-    paintResult(el, res, fallback);
+    if (slot.id !== id && !(renders.waiting() && 'svg' in res)) return;
+    paint(res);
     view.requestMeasure();
   });
+  return false;
+}
+
+/** A widget left the editor: don't compile what it still waits for. */
+function leave(el: HTMLElement) {
+  const slot = slots.get(el);
+  slot?.renders.drop();
+  if (slot) slot.id = '';
+}
+
+/** Show an equation or block. Until it has rendered: what the element showed before, or else the source. */
+function fill(el: HTMLElement, kind: 'math' | 'block', w: { src: string; preamble: string; key: string }, view: EditorView) {
+  const { src, preamble } = w;
+  const style = currentStyle;
+  const fallback = sourceOf(src);
+  const shown = renderInto(
+    el,
+    {
+      id: paintId(kind, src, preamble, w.key),
+      before: () => renderedBefore(kind, src, style, preamble),
+      run: () => (kind === 'block' ? renderBlock : renderMath)(src, style, preamble),
+      paint: (res) => paintResult(el, res, fallback),
+    },
+    view,
+  );
+  if (shown || (el.hasChildNodes() && !el.classList.contains('cb-loading'))) return;
+  el.classList.add('cb-loading');
+  el.textContent = fallback;
 }
 
 /** Clicking a rendered widget puts the cursor into its source. */
@@ -170,11 +250,19 @@ class MathWidget extends WidgetType {
     const el = document.createElement(this.block ? 'div' : 'span');
     el.className = this.display ? 'cb-math cb-math-display' : 'cb-math cb-math-inline';
     // Block equations are laid out at full width so numbering sits at the margin.
-    const render = () => (this.block ? renderBlock(this.src, currentStyle, this.preamble) : renderMath(this.src, currentStyle, this.preamble));
-    fill(el, paintId(this.block ? 'block' : 'math', this.src, this.preamble, this.key), render, view, sourceOf(this.src));
+    fill(el, this.block ? 'block' : 'math', this, view);
     selectOnClick(el, view, this.block ? 0 : 1);
     if (!this.display) fitHighlight(el);
     return el;
+  }
+  /** The same equation with another number or other rules: the old render stays until the new one is ready. */
+  updateDOM(el: HTMLElement, view: EditorView, from: MathWidget) {
+    if (from.display !== this.display || from.block !== this.block || sourceOf(from.src) !== sourceOf(this.src)) return false;
+    fill(el, this.block ? 'block' : 'math', this, view);
+    return true;
+  }
+  destroy(el: HTMLElement) {
+    leave(el);
   }
   ignoreEvent() {
     return true;
@@ -196,9 +284,22 @@ class BlockWidget extends WidgetType {
   toDOM(view: EditorView) {
     const el = document.createElement('div');
     el.className = this.preview ? 'cb-block cb-preview' : 'cb-block';
-    fill(el, paintId('block', this.src, this.preamble, this.key), () => renderBlock(this.src, currentStyle, this.preamble), view, sourceOf(this.src));
+    fill(el, 'block', this, view);
     if (!this.preview) selectOnClick(el, view, 0);
     return el;
+  }
+  /**
+   * The old render stays until the new one is ready: below the source being
+   * typed in, and for the same source with other rules. Not for any other
+   * block, which would show up in the place of this one.
+   */
+  updateDOM(el: HTMLElement, view: EditorView, from: BlockWidget) {
+    if (from.preview !== this.preview || (!this.preview && sourceOf(from.src) !== sourceOf(this.src))) return false;
+    fill(el, 'block', this, view);
+    return true;
+  }
+  destroy(el: HTMLElement) {
+    leave(el);
   }
   ignoreEvent() {
     return !this.preview;
@@ -452,16 +553,12 @@ class OutputWidget extends WidgetType {
   private paint(el: HTMLElement, view: EditorView) {
     el.className = 'cb-block cb-output' + (this.stale ? ' cb-output-stale' : '');
     el.title = this.stale ? 'The cell changed since this output was produced' : '';
-    const token = (el.dataset.render = String(Number(el.dataset.render ?? 0) + 1));
+    const style = currentStyle;
     const id = paintId('block', this.src, this.preamble, this.key);
-    const done = painted.get(id);
-    if (done) return this.show(el, done);
-    renderBlock(this.src, currentStyle, this.preamble).then((res) => {
-      remember(id, res);
-      if (el.dataset.render !== token) return; // a newer output replaced it
-      this.show(el, res);
-      view.requestMeasure();
-    });
+    renderInto(el, { id, run: () => renderBlock(this.src, style, this.preamble), paint: (res) => this.show(el, res) }, view);
+  }
+  destroy(el: HTMLElement) {
+    leave(el);
   }
   private show(el: HTMLElement, res: RenderResult) {
     if ('svg' in res) {
@@ -609,14 +706,74 @@ function analyze(state: EditorState, text: string, nodes: Node[]): Analysis {
     text,
     nodes,
     preamble,
-    cells,
-    cellByFrom: new Map(cells.map((c) => [c.from, c])),
-    outputByFrom: new Map(cells.filter((c) => c.output).map((c) => [c.output!.from, c])),
+    ...byPosition(cells),
     runByPos: runsByPos(state),
     enumNumbers,
     refTexts,
   };
 }
+
+/** Nodes that others in the note depend on: numbering, references and rules. */
+const isContext = (nd: Node) => nd.type === 'heading' || (nd.type === 'list' && nd.kind === 'enum') || nd.type === 'code' || (nd.type === 'math' && nd.display);
+
+/** Nodes that depend on what is around them: labels, and cells with the output after them. */
+const isLinked = (nd: Node) => nd.type === 'label' || nd.type === 'codeblock';
+
+/** What matters to list numbering about a line: whether it is blank, its indent, and whether it is an item. */
+function lineRole(t: string): string {
+  const rest = t.trimStart();
+  return rest === '' ? '' : `${t.length - rest.length}${rest.startsWith('+ ') ? '+' : ''}`;
+}
+
+/**
+ * The analysis after an edit that changes nothing note-wide, such as typing in
+ * a paragraph: the old one with its positions moved. Null when it takes a full
+ * `analyze` to tell. `from`..`to` is what the parser scanned again.
+ */
+function analyzeEdit(prev: Analysis, before: Text, after: Text, edit: Edit, r: { nodes: Node[]; from: number; to: number }, text: string): Analysis | null {
+  const { from, toA, toB } = edit;
+  const delta = toB - toA;
+  // One line stays one line, and means the same to the lists around it.
+  const oldLine = before.lineAt(from);
+  const newLine = after.lineAt(from);
+  if (toA > oldLine.to || toB > newLine.to || lineRole(oldLine.text) !== lineRole(newLine.text)) return null;
+  const move = (pos: number) => (pos >= toA ? pos + delta : pos);
+  // In the stretch scanned again, what the rest depends on is the same as before.
+  const oldEnd = r.to - delta;
+  let o = firstNodeFrom(prev.nodes, r.from);
+  let n = firstNodeFrom(r.nodes, r.from);
+  for (; ; o++, n++) {
+    while (o < prev.nodes.length && prev.nodes[o].from <= oldEnd && !isContext(prev.nodes[o])) if (isLinked(prev.nodes[o++])) return null;
+    while (n < r.nodes.length && r.nodes[n].from <= r.to && !isContext(r.nodes[n])) {
+      const nd = r.nodes[n++];
+      if (isLinked(nd) || (nd.type === 'ref' && !prev.refTexts)) return null;
+    }
+    const a = prev.nodes[o];
+    const b = r.nodes[n];
+    const inA = !!a && a.from <= oldEnd;
+    if (inA !== (!!b && b.from <= r.to)) return null;
+    if (!inA) break;
+    if (a.type !== b.type || move(a.from) !== b.from || move(a.to) !== b.to || prev.text.slice(a.from, a.to) !== text.slice(b.from, b.to)) return null;
+  }
+  // A label belongs to what comes right before it, which may be in that stretch.
+  if (r.nodes[n]?.type === 'label') return null;
+  // The edit is not in a cell's output either. One without an end may reach anywhere.
+  const cells: Cell[] = [];
+  for (const c of prev.cells) {
+    if (c.output ? c.from <= toA && c.output.to >= from : c.to <= toA && from <= c.to + 200) return null;
+    if (!c.output && startsOutput(text, move(c.to))) return null;
+    cells.push(c.from < from ? c : { ...c, from: move(c.from), to: move(c.to), output: c.output && { ...c.output, from: move(c.output.from), to: move(c.output.to) } });
+  }
+  const enumNumbers = new Map<number, number>();
+  for (const [pos, n] of prev.enumNumbers) enumNumbers.set(move(pos), n);
+  return { ...prev, ...byPosition(cells), text, nodes: r.nodes, enumNumbers };
+}
+
+const byPosition = (cells: Cell[]) => ({
+  cells,
+  cellByFrom: new Map(cells.map((c) => [c.from, c])),
+  outputByFrom: new Map(cells.filter((c) => c.output).map((c) => [c.output!.from, c])),
+});
 
 /** Index of the first node starting at or after `pos`. */
 function firstNodeFrom(nodes: Node[], pos: number): number {
@@ -1040,10 +1197,15 @@ function updateDecorations(deco: DecorationSet, tr: Transaction, refresh: boolea
 
   const dirty: Span[] = [];
   let an = model.an;
+  /** Whether numbers, references or cells elsewhere in the note may have changed. */
+  let contextChanged = false;
   if (tr.docChanged) {
     const text = state.doc.toString();
-    const r = reparse(model.an.text, model.an.nodes, editOf(tr.changes), text);
-    an = analyze(state, text, r.nodes);
+    const edit = editOf(tr.changes);
+    const r = reparse(model.an.text, model.an.nodes, edit, text);
+    const moved = analyzeEdit(model.an, tr.startState.doc, state.doc, edit, r, text);
+    contextChanged = !moved;
+    an = moved ? { ...moved, runByPos: runsByPos(state) } : analyze(state, text, r.nodes);
     dirty.push([r.from, r.to]);
   } else if (runsChanged) {
     an = { ...an, runByPos: runsByPos(state) };
@@ -1082,7 +1244,7 @@ function updateDecorations(deco: DecorationSet, tr: Transaction, refresh: boolea
     for (const r of tr.startState.field(runs, false) ?? []) dirty.push([map(r.pos), map(r.pos)]);
     for (const r of state.field(runs, false) ?? []) dirty.push([r.pos, r.pos]);
   }
-  if (an !== model.an) {
+  if (contextChanged) {
     // List numbers that changed.
     const oldNumbers = new Map<number, number>();
     for (const [pos, n] of model.an.enumNumbers) oldNumbers.set(map(pos), n);
@@ -1094,6 +1256,13 @@ function updateDecorations(deco: DecorationSet, tr: Transaction, refresh: boolea
     if (changedRefs.size || (model.an.refTexts === null) !== (an.refTexts === null)) {
       for (const nd of an.nodes) if (nd.type === 'ref' && (an.refTexts === null || model.an.refTexts === null || changedRefs.has(an.text.slice(nd.from + 1, nd.to)))) dirty.push([nd.from, nd.to]);
     }
+    // Cell outputs that came, went, or now end elsewhere; the cell shows their run count.
+    const regions = (cells: Cell[], at: (pos: number) => number) =>
+      new Map(cells.flatMap((c) => (c.output ? [[`${at(c.from)},${at(c.output.from)},${at(c.output.to)}`, [at(c.from), at(c.output.to)] as Span] as const] : [])));
+    const oldOutputs = regions(model.an.cells, map);
+    const newOutputs = regions(an.cells, (pos) => pos);
+    for (const [id, span] of oldOutputs) if (!newOutputs.has(id)) dirty.push(span);
+    for (const [id, span] of newOutputs) if (!oldOutputs.has(id)) dirty.push(span);
     // The first cell carries the "Run all" button.
     const oldFirst = model.an.cells[0];
     const newFirst = an.cells[0];
@@ -1209,6 +1378,27 @@ export const livePreview: StateField<DecorationSet> = StateField.define<Decorati
   provide: (f) => [EditorView.decorations.from(f), previewView],
 });
 
+/** Measure the editor's style for the states built next, without touching the one showing. */
+export function measureStyle(view: EditorView) {
+  currentStyle = readRenderStyle(view);
+}
+
+/**
+ * `state` with its widgets in the current style. A note's kept state may have
+ * been built in another one (theme, size, width, folder settings); bringing it
+ * up to date before it is shown means its widgets are built, and compile, once.
+ */
+export function inCurrentStyle(state: EditorState): EditorState {
+  if (models.get(state.field(livePreview))?.key === styleKey()) return state;
+  return state.update({ effects: refreshRender.of(currentStyle) }).state;
+}
+
+/** Re-render the note on screen if the editor's style changed while it was hidden. */
+export function catchUpStyle(view: EditorView) {
+  measureStyle(view);
+  if (models.get(view.state.field(livePreview, false) ?? Decoration.none)?.key !== styleKey()) view.dispatch({ effects: refreshRender.of(currentStyle) });
+}
+
 // ---------------------------------------------------------------- inline math preview
 
 /** The inline equation being edited, and its floating preview. */
@@ -1254,6 +1444,7 @@ function inlinePreviewView(view: EditorView): TooltipView {
   let blank = 0; // the last one with nothing between the `$`s
   let makeRoom = true;
   let cursorTop: number | null = null; // as of the last measure
+  const renders = latestOnly();
 
   const show = (res: RenderResult | null) => {
     dom.classList.toggle('cb-math-tip-empty', !res);
@@ -1272,6 +1463,7 @@ function inlinePreviewView(view: EditorView): TooltipView {
     const edit = state.field(inlineMathPreview);
     if (!edit || edit.id === id) return;
     id = edit.id;
+    renders.drop();
     const n = ++asked;
     if (/^\$\s*\$$/.test(sourceOf(edit.src))) {
       good = 0;
@@ -1289,7 +1481,9 @@ function inlinePreviewView(view: EditorView): TooltipView {
     const ready = painted.get(id);
     if (ready) return done(ready);
     const started = id;
-    void renderMath(edit.src, currentStyle, edit.preamble).then((res) => {
+    const style = currentStyle;
+    renders.ask(async () => {
+      const res = await renderMath(edit.src, style, edit.preamble);
       remember(started, res);
       if (dom.isConnected) done(res);
     });

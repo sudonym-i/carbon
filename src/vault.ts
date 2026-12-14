@@ -4,7 +4,13 @@
  *  - FileVault: a single `.typ` file opened on its own.
  * Paths handed to and from a vault are relative to `root`, with `/` separators.
  */
-import { exists, mkdir, readDir, readFile, readTextFile, remove, rename, writeFile, writeTextFile } from '@tauri-apps/plugin-fs';
+import { invoke } from '@tauri-apps/api/core';
+import { exists, mkdir, readFile, readTextFile, remove, rename, writeFile, writeTextFile } from '@tauri-apps/plugin-fs';
+
+export interface Listing {
+  files: string[];
+  folders: string[];
+}
 
 export interface Vault {
   readonly kind: 'folder' | 'file';
@@ -13,7 +19,7 @@ export interface Vault {
   readonly name: string;
   list(): Promise<string[]>;
   /** Notes plus every visible subfolder (so empty folders can be shown too). */
-  scan(): Promise<{ files: string[]; folders: string[] }>;
+  scan(): Promise<Listing>;
   read(path: string): Promise<string>;
   write(path: string, content: string): Promise<void>;
   /** Any file in the vault's folder (images and other attachments). */
@@ -28,6 +34,12 @@ export interface Vault {
   /** Delete a folder and everything in it. */
   removeDir(path: string): Promise<void>;
 }
+
+/** Same order as `localeCompare`, without setting up a collator per comparison. */
+const byName = new Intl.Collator().compare;
+
+/** A listing from the native side, which sends it in no particular order. */
+export const inOrder = ({ files, folders }: Listing): Listing => ({ files: files.sort(byName), folders: folders.sort(byName) });
 
 const sep = (p: string) => (p.includes('\\') && !p.includes('/') ? '\\' : '/');
 const trimEnd = (p: string) => (p.length > 1 ? p.replace(/[\\/]+$/, '') : p);
@@ -60,23 +72,7 @@ export class FolderVault implements Vault {
     return (await this.scan()).files;
   }
   async scan() {
-    const files: string[] = [];
-    const folders: string[] = [];
-    const walk = async (rel: string) => {
-      const entries = await readDir(rel ? this.abs(rel) : this.root);
-      await Promise.all(
-        entries.map(async (e) => {
-          if (e.name.startsWith('.') || e.name === 'node_modules') return;
-          if (e.isDirectory) {
-            folders.push(rel + e.name);
-            await walk(`${rel}${e.name}/`);
-          } else if (e.isFile && e.name.endsWith('.typ')) files.push(rel + e.name);
-        }),
-      );
-    };
-    await walk('');
-    const byName = (a: string, b: string) => a.localeCompare(b);
-    return { files: files.sort(byName), folders: folders.sort(byName) };
+    return inOrder(await invoke<Listing>('scan_folder', { path: this.root }));
   }
   read(path: string) {
     return readTextFile(this.abs(path));
@@ -85,16 +81,24 @@ export class FolderVault implements Vault {
   private async ensureParent(path: string) {
     if (path.includes('/')) await mkdir(parentDir(this.abs(path)), { recursive: true });
   }
-  async write(path: string, content: string) {
-    await this.ensureParent(path);
-    await writeTextFile(this.abs(path), content);
+  /** Write, creating the folders above `path` only if that fails: they nearly always exist. */
+  private async writing(path: string, write: () => Promise<void>) {
+    try {
+      await write();
+    } catch (e) {
+      if (!path.includes('/')) throw e;
+      await this.ensureParent(path);
+      await write();
+    }
+  }
+  write(path: string, content: string) {
+    return this.writing(path, () => writeTextFile(this.abs(path), content));
   }
   readBytes(path: string) {
     return readFile(this.abs(path));
   }
-  async writeBytes(path: string, content: Uint8Array) {
-    await this.ensureParent(path);
-    await writeFile(this.abs(path), content);
+  writeBytes(path: string, content: Uint8Array) {
+    return this.writing(path, () => writeFile(this.abs(path), content));
   }
   exists(path: string) {
     return exists(this.abs(path));

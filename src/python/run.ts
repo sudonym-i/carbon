@@ -13,7 +13,7 @@ import { toast } from '../app/ui';
 import { FileVault, parentDir } from '../vault';
 import { buildOutput, findCells, hash, imageExpr, Part, pngWidth, svgWidth, typstString } from './cells';
 import { Done, execCell, interruptKernel, kernelInput, onInput, onStream, shutdownAllKernels, shutdownKernel, startKernel } from './kernel';
-import { appendStream, endRun, runs, setCellRunner, setPrompt, setRun } from './status';
+import { appendStream, endRun, MAX_STREAM, runs, setCellRunner, setPrompt, setRun } from './status';
 
 const OUT_DIR = '.carbon/out';
 
@@ -70,6 +70,29 @@ async function toParts(path: string, codeHash: string, outputs: Done['outputs'])
 
 function runFor(state: EditorState, id: string) {
   return state.field(runs, false)?.find((r) => r.id === id);
+}
+
+/** Output that came since the last frame, by run. */
+const streamed = new Map<string, string>();
+let frame = 0;
+
+/** A cell may print thousands of times a second: the editor gets it once per frame. */
+function stream(id: string, text: string) {
+  const all = (streamed.get(id) ?? '') + text;
+  // Frames stop while the window is covered; only the end is ever shown.
+  streamed.set(id, all.length > 10 * MAX_STREAM ? all.slice(-MAX_STREAM) : all);
+  frame ||= requestAnimationFrame(flushStreams);
+}
+
+function flushStreams() {
+  cancelAnimationFrame(frame);
+  frame = 0;
+  const texts = [...streamed];
+  streamed.clear();
+  for (const [id, text] of texts) {
+    const path = runNote.get(id);
+    if (path) updateNote(path, () => ({ effects: appendStream.of({ id, text }) }));
+  }
 }
 
 /** Write a finished run's outputs under its cell. */
@@ -146,6 +169,7 @@ async function runCell(view: EditorView, pos: number, stopOnError = false): Prom
       stopping.delete(kid);
     }
     runNote.delete(id);
+    streamed.delete(id);
     cancelled.delete(id);
     updateNote(path, () => ({ effects: endRun.of(id) }));
     if (queues.get(path) === settled) queues.delete(path);
@@ -239,13 +263,11 @@ function reply(runId: string, value: string | null) {
 export function initPython() {
   setCellRunner({ run: runCell, runAll, interrupt, reply });
   onInput((id, text, password) => {
+    flushStreams(); // what it printed comes before what it asks
     const path = runNote.get(id);
     if (path) updateNote(path, () => ({ effects: setPrompt.of({ id, prompt: { text, password } }) }));
   });
-  onStream((id, text) => {
-    const path = runNote.get(id);
-    if (path) updateNote(path, () => ({ effects: appendStream.of({ id, text }) }));
-  });
+  onStream(stream);
   // A note's kernel stops when its last tab closes, and all stop with the folder.
   tabs.subscribe((list) => {
     for (const [path, kid] of kernels) {

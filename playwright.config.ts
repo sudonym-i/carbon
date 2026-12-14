@@ -4,8 +4,13 @@ import { defineConfig, devices } from '@playwright/test';
  * E2E against the Vite dev server (the web UI, no Tauri shell). The Tauri
  * backend is replaced by tests/support/fakeTauri, injected by e2e/fixtures.ts.
  * Chromium for speed and perf metrics; WebKit because macOS runs Carbon in WKWebView.
+ *
+ * With `CARBON_PERF=1` (set by `pnpm perf`) the app is the production build in
+ * `dist/` instead, since the dev server's unbundled modules say nothing about
+ * how fast the real app starts. Run `pnpm build` first.
  */
-const PORT = Number(process.env.CARBON_E2E_PORT) || 5174;
+const PERF = !!process.env.CARBON_PERF;
+const PORT = Number(process.env.CARBON_E2E_PORT) || (PERF ? 5175 : 5174);
 export default defineConfig({
   testDir: 'e2e',
   globalSetup: './e2e/global-setup.ts',
@@ -28,7 +33,7 @@ export default defineConfig({
     { name: 'perf-webkit', use: { ...devices['Desktop Safari'] }, testMatch: /perf\.spec/, fullyParallel: false },
   ],
   webServer: {
-    command: `pnpm dev --port ${PORT} --strictPort`,
+    command: `pnpm ${PERF ? 'preview' : 'dev'} --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}`,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

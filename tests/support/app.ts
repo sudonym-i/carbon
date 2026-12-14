@@ -19,6 +19,8 @@ export interface BootOptions {
   folder?: string;
   /** Open this file at launch. */
   file?: string;
+  /** Paths the OS starts the app with. */
+  opened?: string[];
 }
 
 export interface App {
@@ -71,6 +73,9 @@ async function shutDownPrevious() {
   } catch {
     // never initialised
   }
+  // Booting can finish without ever yielding to timers, so let the old app's
+  // zero-delay ones run (a drag's click guard would swallow the next click).
+  await new Promise((r) => setTimeout(r, 0));
 }
 
 export async function bootApp(opts: BootOptions = {}): Promise<App> {
@@ -80,6 +85,7 @@ export async function bootApp(opts: BootOptions = {}): Promise<App> {
   localStorage.clear();
   const fake = createFakeTauri(window);
   fake.fs.seed(opts.files ?? {});
+  fake.openedPaths.push(...(opts.opened ?? []));
   for (const [k, v] of Object.entries(opts.store ?? {})) localStorage.setItem(`carbon:${k}`, v);
   if (opts.folder) localStorage.setItem('carbon:last-vault', JSON.stringify({ kind: 'folder', path: opts.folder }));
   if (opts.file) localStorage.setItem('carbon:last-vault', JSON.stringify({ kind: 'file', path: opts.file }));
@@ -93,7 +99,7 @@ export async function bootApp(opts: BootOptions = {}): Promise<App> {
     import('../../src/python/status'),
   ]);
   // initVaults runs un-awaited from main.ts; wait for it to settle.
-  if (opts.folder || opts.file) await until(() => state.current.get() !== null || state.files.get().length === 0 && state.vault.get(), { message: 'vault to open' });
+  if (opts.folder || opts.file || opts.opened) await until(() => state.current.get() !== null || state.vault.get() && (state.files.get().length === 0 || state.tabs.get().some((t) => t.path === null)), { message: 'vault to open' });
   else await until(() => !document.querySelector<HTMLElement>('#start')!.hidden, { message: 'start screen' });
 
   const view = () => state.view();

@@ -55,12 +55,46 @@ describe('export', () => {
   });
 });
 
+describe('page preview', () => {
+  it('compiles once per version of the note, whatever else is refreshed', async () => {
+    const app = await bootApp({ folder: '/n', files: { '/n/a.typ': '= A' } });
+    const render = (await import('../../src/typst/render')) as any;
+    const { refreshStyle, toggleReading } = await import('../../src/app/reading');
+    toggleReading();
+    await until(() => document.querySelector('.paper svg'), { message: 'page' });
+    const sheet = document.querySelector('.paper');
+    refreshStyle();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(render.openPages).toHaveBeenCalledTimes(1);
+    // An update keeps the sheets (and so the scroll position) in place.
+    app.type('more');
+    refreshStyle();
+    await until(() => decodeURIComponent(document.querySelector('.paper svg')!.getAttribute('data-src')!).includes('more'), { message: 'update' });
+    expect(document.querySelector('.paper')).toBe(sheet);
+    expect(render.openPages).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('folder Typst settings', () => {
   it('loads .carbon/typst.json and applies it to rendering', async () => {
     const settings = { values: { 'text.font': 'Libertinus Serif' }, custom: '#show heading: smallcaps' };
     await bootApp({ folder: '/n', files: { '/n/a.typ': '', '/n/.carbon/typst.json': JSON.stringify(settings) } });
     const render = await import('../../src/typst/render');
     await until(() => (render.setDefaults as any).mock.calls.some((c: any[]) => c[0].preview.includes('#show heading: smallcaps')), { message: 'defaults applied' });
+  });
+
+  it('applies them before the first note renders, so its equations compile once', async () => {
+    const settings = { values: {}, custom: '#show math.equation: set text(red)' };
+    const app = await bootApp({ folder: '/n', files: { '/n/a.typ': 'Text\n\nand $x^2$ here', '/n/.carbon/typst.json': JSON.stringify(settings) } });
+    const render = (await import('../../src/typst/render')) as any;
+    const note = () => render.renderMath.mock.calls.filter((c: any[]) => c[0] === '$x^2$');
+    await until(() => note().length, { message: 'equation' });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(note()).toHaveLength(1);
+    const applied = render.setDefaults.mock.calls.findIndex((c: any[]) => c[0].preview.includes('set text(red)'));
+    const first = render.renderMath.mock.calls.findIndex((c: any[]) => c[0] === '$x^2$');
+    expect(render.setDefaults.mock.invocationCallOrder[applied]).toBeLessThan(render.renderMath.mock.invocationCallOrder[first]);
+    expect(app.fake.unknown).toEqual([]);
   });
 
   it('corrupt settings fall back to empty', async () => {

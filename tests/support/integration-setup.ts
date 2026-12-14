@@ -14,6 +14,7 @@ vi.mock('/src/typst/render.ts', async () => {
   let noteDir = '';
   const svg = (src: string) => ({ svg: `<svg xmlns="http://www.w3.org/2000/svg" data-src="${encodeURIComponent(src)}"></svg>` });
   return {
+    warmUp: vi.fn(),
     setDefaults: vi.fn(() => defaultsVersion++),
     defaultsKey: () => defaultsVersion,
     setAssetLoader: vi.fn(() => assetsVersion++),
@@ -21,9 +22,14 @@ vi.mock('/src/typst/render.ts', async () => {
     currentNoteDir: () => noteDir,
     invalidateAsset: vi.fn(() => false),
     assetsKey: () => assetsVersion,
+    renderedBefore: () => undefined,
     renderMath: vi.fn(async (src: string) => svg(src)),
     renderBlock: vi.fn(async (src: string) => svg(src)),
-    renderPages: vi.fn(async (src: string) => svg(src)),
+    documentKey: (src: string, template: string) => `${defaultsVersion}|${assetsVersion}|${noteDir}|${template}|${src}`,
+    openPages: vi.fn(async (src: string, _template: string, want: number[]) => ({ id: 1, fresh: true, defs: '', sizes: [{ width: 595, height: 842 }], svgs: want.includes(0) ? { 0: svg(src).svg } : {} })),
+    renderPages: vi.fn(async () => ({ defs: '', svgs: {} })),
+    renderFirstPage: vi.fn(async (src: string) => svg(src)),
+    compilerWorks: vi.fn(async () => true),
     checkTypst: vi.fn(async () => ({ svg: '' })),
     exportPdf: vi.fn(async () => new TextEncoder().encode('%PDF-1.7 fake')),
   };

@@ -13,6 +13,21 @@ export interface Signal<T> {
   subscribe(fn: (v: T) => void): () => void;
 }
 
+/** While a `batch` runs: the subscribers to call when it ends, once each. */
+let batched: Map<unknown, () => void> | null = null;
+
+/** Set several signals as one change: a subscriber to more than one of them runs once, after the last. */
+export function batch(fn: () => void) {
+  if (batched) return fn();
+  const calls = (batched = new Map());
+  try {
+    fn();
+  } finally {
+    batched = null;
+    calls.forEach((call) => call());
+  }
+}
+
 export function signal<T>(initial: T): Signal<T> {
   let value = initial;
   const subs = new Set<(v: T) => void>();
@@ -21,7 +36,7 @@ export function signal<T>(initial: T): Signal<T> {
     set(v) {
       if (Object.is(v, value)) return;
       value = v;
-      subs.forEach((fn) => fn(v));
+      subs.forEach((fn) => (batched ? batched.set(fn, () => fn(value)) : fn(v)));
     },
     subscribe(fn) {
       subs.add(fn);

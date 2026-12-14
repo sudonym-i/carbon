@@ -13,6 +13,7 @@ vi.mock('../../../src/typst/render', () => ({
   assetsKey: () => 0,
   defaultsKey: () => 0,
   currentNoteDir: () => '',
+  renderedBefore: () => undefined,
   renderMath: async () => ({ svg: '<svg></svg>' }),
   renderBlock: async () => ({ svg: '<svg></svg>' }),
 }));
@@ -73,6 +74,26 @@ describe('incremental live preview', () => {
       same(s);
     }
   });
+
+  it('small edits anywhere, where most change nothing note-wide (property)', () => {
+    const base =
+      '= One <one>\n\n+ a\n\n  more\n\n+ b\nplain\n+ c\n\nSee @one, @eq and @fig.\n\n$ x $ <eq>\n\nword\n\n<late>\n\n' +
+      '```python\nprint(1)\n```\n// carbon:output 0123abcd [1]\n#block[x]\n// carbon:end\n\ntext @late\n\n```python\n2\n```\n// carbon:output 0123abcd [1]\n\n' +
+      'tail\n\n#figure(rect())[c] <fig>\n\nlast words here\n';
+    const chars = ['a', 'b', ' ', '  ', '+', '+ ', '-', '\n', '$', '*', '<', '@', '/', '// carbon:end', '`', '=', ''];
+    const step = fc.record({ at: fc.nat(), len: fc.constantFrom(0, 0, 0, 1, 1, 2), text: fc.constantFrom(...chars) });
+    fc.assert(
+      fc.property(fc.array(step, { minLength: 1, maxLength: 15 }), (steps) => {
+        let s = EditorState.create({ doc: base, extensions: ext });
+        for (const { at, len, text } of steps) {
+          const from = at % (s.doc.length + 1);
+          s = s.update({ changes: { from, to: Math.min(s.doc.length, from + len), insert: text }, selection: { anchor: from + text.length } }).state;
+          same(s);
+        }
+      }),
+      { numRuns: 1500 },
+    );
+  }, PROPERTY_TIMEOUT);
 
   it('random edits and selections (property)', () => {
     const base = note(3_000);

@@ -39,6 +39,35 @@ export interface Carbon {
   errors: string[];
 }
 
+const isMac = process.platform === 'darwin';
+
+/** Start Carbon in `page` with the fake Tauri backend. */
+export async function bootPage(page: Page, opts: BootOptions = {}): Promise<void> {
+  const files = Object.fromEntries(Object.entries(opts.files ?? {}).map(([p, c]) => [p, typeof c === 'string' ? c : { b64: c.toString('base64') }]));
+  const store: Record<string, string> = { ...opts.store };
+  if (opts.folder) store['last-vault'] = JSON.stringify({ kind: 'folder', path: opts.folder });
+  if (opts.file) store['last-vault'] = JSON.stringify({ kind: 'file', path: opts.file });
+  if (opts.theme) store.theme = opts.theme;
+  // Seed once per test: reloads keep the (fake) disk and local storage.
+  await page.addInitScript(
+    ({ files, store, platform }) => {
+      (window as any).__carbonSeed = { files, platform };
+      if (!sessionStorage.getItem('__carbonSeeded')) {
+        sessionStorage.setItem('__carbonSeeded', '1');
+        localStorage.clear();
+        for (const [k, v] of Object.entries(store)) localStorage.setItem(`carbon:${k}`, v);
+      }
+    },
+    { files, store, platform: isMac ? 'MacIntel' : 'Linux x86_64' },
+  );
+  await page.addInitScript({ content: readFileSync(FAKE, 'utf8') });
+  await page.goto('/');
+  if (opts.folder || opts.file) {
+    await expect(page.locator('.cm-content')).toBeVisible();
+    if (opts.waitForTypst !== false) await expect(page.locator('#status-typst')).toHaveAttribute('data-state', 'ready', { timeout: 60_000 });
+  }
+}
+
 export const test = base.extend<{ carbon: Carbon }>({
   carbon: async ({ page }, use) => {
     const errors: string[] = [];
@@ -55,36 +84,13 @@ export const test = base.extend<{ carbon: Carbon }>({
       return route.abort();
     });
 
-    const isMac = process.platform === 'darwin';
     const mod = isMac ? 'Meta' : 'Control';
     const carbon: Carbon = {
       page,
       errors,
       mod,
       async boot(opts = {}) {
-        const files = Object.fromEntries(Object.entries(opts.files ?? {}).map(([p, c]) => [p, typeof c === 'string' ? c : { b64: c.toString('base64') }]));
-        const store: Record<string, string> = { ...opts.store };
-        if (opts.folder) store['last-vault'] = JSON.stringify({ kind: 'folder', path: opts.folder });
-        if (opts.file) store['last-vault'] = JSON.stringify({ kind: 'file', path: opts.file });
-        if (opts.theme) store.theme = opts.theme;
-        // Seed once per test: reloads keep the (fake) disk and local storage.
-        await page.addInitScript(
-          ({ files, store, platform }) => {
-            (window as any).__carbonSeed = { files, platform };
-            if (!sessionStorage.getItem('__carbonSeeded')) {
-              sessionStorage.setItem('__carbonSeeded', '1');
-              localStorage.clear();
-              for (const [k, v] of Object.entries(store)) localStorage.setItem(`carbon:${k}`, v);
-            }
-          },
-          { files, store, platform: isMac ? 'MacIntel' : 'Linux x86_64' },
-        );
-        await page.addInitScript({ content: readFileSync(FAKE, 'utf8') });
-        await page.goto('/');
-        if (opts.folder || opts.file) {
-          await expect(page.locator('.cm-content')).toBeVisible();
-          if (opts.waitForTypst !== false) await expect(page.locator('#status-typst')).toHaveAttribute('data-state', 'ready', { timeout: 60_000 });
-        }
+        await bootPage(page, opts);
       },
       fake: (fn, arg) => page.evaluate(([src, a]) => new Function('t', 'a', `return (${src})(t, a)`)((window as any).__carbonTest, a), [fn.toString(), arg] as const),
       readFile: (path) => carbon.fake((t, p) => t.readText(p), path),

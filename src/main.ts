@@ -12,11 +12,11 @@ import './styles/editor.css';
 import './styles/lookup.css';
 import './styles/settings.css';
 import { EditorView } from '@codemirror/view';
-import { readRenderStyle } from './editor/livePreview';
-import { renderMath } from './typst/render';
+import { compilerWorks, warmUp } from './typst/render';
 import { $ } from './app/dom';
 import { initHeader, initStatusBar } from './app/header';
 import { initImages } from './app/images';
+import { milestone, milestonePainted, reportLaunch } from './app/launch';
 import { initLookup, lookupOpen } from './app/lookup';
 import { initPalette } from './app/palette';
 import { initReading, refreshStyle } from './app/reading';
@@ -29,6 +29,9 @@ import { setView, typstStatus } from './app/state';
 import { initStart } from './app/start';
 import { initTheme } from './app/theme';
 import { initVaults } from './app/vaults';
+
+// The compiler loads in a worker, next to everything below: start it first.
+warmUp();
 
 const view = new EditorView({ parent: $('#editor') });
 setView(view);
@@ -56,9 +59,13 @@ window.addEventListener('resize', () => {
 });
 
 initVaults();
+milestonePainted('shell');
 
-// Report when the Typst compiler is ready (the first render starts it). It
-// loads in a worker, after the editor's first paint.
+// Report when the Typst compiler is ready.
 requestAnimationFrame(() =>
-  setTimeout(() => renderMath('$x$', readRenderStyle(view), '').then((r) => typstStatus.set('svg' in r ? 'ready' : 'failed'))),
+  setTimeout(() => compilerWorks().then((ok) => {
+    typstStatus.set(ok ? 'ready' : 'failed');
+    milestone('typst');
+    setTimeout(reportLaunch, 1000);
+  })),
 );

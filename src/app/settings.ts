@@ -10,6 +10,7 @@ import { emptySettings, toPreamble, TypstSettings } from '../typst/settings';
 import { setDefaults } from '../typst/render';
 import { FolderVault, Vault } from '../vault';
 import { lazy } from './lazy';
+import { setReadSettings } from './notes';
 import { refreshStyle } from './reading';
 import { signal, store, vault } from './state';
 import { setDocSize } from './textSize';
@@ -30,9 +31,10 @@ function parse(raw: string | null): TypstSettings {
   return emptySettings();
 }
 
-async function load(v: Vault | null): Promise<TypstSettings> {
+/** `stored` is the folder's settings file, when it was read already. */
+async function load(v: Vault | null, stored?: string | null): Promise<TypstSettings> {
   if (!v) return emptySettings();
-  if (v instanceof FolderVault) return parse(await v.read(FILE).catch(() => null));
+  if (v instanceof FolderVault) return parse(stored !== undefined ? stored : await v.read(FILE).catch(() => null));
   return parse(store.get(KEY));
 }
 
@@ -66,9 +68,10 @@ export function update(fn: (s: TypstSettings) => TypstSettings) {
 
 export function initSettings() {
   typstSettings.subscribe(apply);
-  const reload = async (v: Vault | null) => typstSettings.set(await load(v));
-  vault.subscribe(reload);
-  reload(vault.get());
+  setReadSettings(async (v, stored) => {
+    const s = await load(v, stored);
+    return () => typstSettings.set(s);
+  });
   dialog.prefetch();
 }
 

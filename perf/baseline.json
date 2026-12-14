@@ -1,0 +1,1256 @@
+{
+  "app": {
+    "launch to page": {
+      "median": 232.7,
+      "p95": 258.4,
+      "min": 200.3,
+      "max": 258.4,
+      "n": 10,
+      "unit": "ms"
+    },
+    "launch to page (first run)": {
+      "median": 335.5,
+      "p95": 335.5,
+      "min": 335.5,
+      "max": 335.5,
+      "n": 1,
+      "unit": "ms"
+    },
+    "launch to shell": {
+      "median": 332.2,
+      "p95": 375.7,
+      "min": 290.4,
+      "max": 375.7,
+      "n": 10,
+      "unit": "ms"
+    },
+    "launch to shell (first run)": {
+      "median": 478.5,
+      "p95": 478.5,
+      "min": 478.5,
+      "max": 478.5,
+      "n": 1,
+      "unit": "ms"
+    },
+    "page to shell": {
+      "median": 127,
+      "p95": 132,
+      "min": 32,
+      "max": 132,
+      "n": 10,
+      "unit": "ms"
+    },
+    "launch to note": {
+      "median": 349.6,
+      "p95": 375.7,
+      "min": 308.5,
+      "max": 375.7,
+      "n": 10,
+      "unit": "ms"
+    },
+    "launch to note (first run)": {
+      "median": 478.5,
+      "p95": 478.5,
+      "min": 478.5,
+      "max": 478.5,
+      "n": 1,
+      "unit": "ms"
+    },
+    "page to note": {
+      "median": 127,
+      "p95": 132,
+      "min": 72,
+      "max": 132,
+      "n": 10,
+      "unit": "ms"
+    },
+    "launch to first equation": {
+      "median": 349.6,
+      "p95": 375.7,
+      "min": 308.5,
+      "max": 375.7,
+      "n": 10,
+      "unit": "ms"
+    },
+    "launch to first equation (first run)": {
+      "median": 478.5,
+      "p95": 478.5,
+      "min": 478.5,
+      "max": 478.5,
+      "n": 1,
+      "unit": "ms"
+    },
+    "page to first equation": {
+      "median": 131,
+      "p95": 137,
+      "min": 72,
+      "max": 137,
+      "n": 10,
+      "unit": "ms"
+    },
+    "launch to typst ready": {
+      "median": 452.2,
+      "p95": 490.7,
+      "min": 434.5,
+      "max": 490.7,
+      "n": 10,
+      "unit": "ms"
+    },
+    "launch to typst ready (first run)": {
+      "median": 553.5,
+      "p95": 553.5,
+      "min": 553.5,
+      "max": 553.5,
+      "n": 1,
+      "unit": "ms"
+    },
+    "page to typst ready": {
+      "median": 244,
+      "p95": 257,
+      "min": 198,
+      "max": 257,
+      "n": 10,
+      "unit": "ms"
+    }
+  },
+  "browser": {
+    "open 2000-note folder": {
+      "median": 333,
+      "p95": 333,
+      "min": 333,
+      "max": 333,
+      "n": 1,
+      "unit": "ms"
+    },
+    "ipc calls at launch, 200 folders": {
+      "median": 15,
+      "p95": 15,
+      "min": 15,
+      "max": 15,
+      "n": 1,
+      "unit": "count"
+    },
+    "ipc calls per autosave, 200 folders": {
+      "median": 2,
+      "p95": 2,
+      "min": 2,
+      "max": 2,
+      "n": 3,
+      "unit": "count"
+    },
+    "compiles per math note open": {
+      "median": 12,
+      "p95": 12,
+      "min": 12,
+      "max": 12,
+      "n": 1,
+      "unit": "count"
+    },
+    "page preview after edit": {
+      "median": 79.3,
+      "p95": 80.5,
+      "min": 72.4,
+      "max": 80.5,
+      "n": 5,
+      "unit": "ms"
+    },
+    "page preview after edit, data from worker": {
+      "median": 136.2,
+      "p95": 136.3,
+      "min": 136,
+      "max": 136.3,
+      "n": 5,
+      "unit": "KB"
+    },
+    "slow figure: last key to settled": {
+      "median": 87,
+      "p95": 87,
+      "min": 87,
+      "max": 87,
+      "n": 1,
+      "unit": "ms"
+    },
+    "slow figure: compiles for 20 keys": {
+      "median": 11,
+      "p95": 11,
+      "min": 11,
+      "max": 11,
+      "n": 1,
+      "unit": "count"
+    },
+    "python cell, 10000 lines": {
+      "median": 567.6,
+      "p95": 567.6,
+      "min": 567.6,
+      "max": 567.6,
+      "n": 1,
+      "unit": "ms"
+    },
+    "200 pages: preview cold": {
+      "median": 924,
+      "p95": 924,
+      "min": 924,
+      "max": 924,
+      "n": 1,
+      "unit": "ms"
+    },
+    "200 pages: preview after small edit at end": {
+      "median": 400,
+      "p95": 408,
+      "min": 387,
+      "max": 408,
+      "n": 3,
+      "unit": "ms"
+    },
+    "200 pages: preview after small edit near top": {
+      "median": 389,
+      "p95": 422,
+      "min": 359,
+      "max": 422,
+      "n": 3,
+      "unit": "ms"
+    },
+    "200 pages: preview after page-shifting edit near top": {
+      "median": 404,
+      "p95": 469,
+      "min": 386,
+      "max": 469,
+      "n": 3,
+      "unit": "ms"
+    },
+    "boot to shell": {
+      "median": 63,
+      "p95": 65.1,
+      "min": 62.8,
+      "max": 65.1,
+      "n": 10,
+      "unit": "ms"
+    },
+    "boot to editor": {
+      "median": 63.2,
+      "p95": 65.1,
+      "min": 62.9,
+      "max": 65.1,
+      "n": 10,
+      "unit": "ms"
+    },
+    "boot to first equation": {
+      "median": 171.6,
+      "p95": 172.2,
+      "min": 154.1,
+      "max": 172.2,
+      "n": 10,
+      "unit": "ms"
+    },
+    "boot to typst ready": {
+      "median": 173.2,
+      "p95": 175.6,
+      "min": 169.2,
+      "max": 175.6,
+      "n": 10,
+      "unit": "ms"
+    },
+    "domcontentloaded": {
+      "median": 51.8,
+      "p95": 54,
+      "min": 51.7,
+      "max": 54,
+      "n": 10,
+      "unit": "ms"
+    },
+    "keystroke to paint 200KB": {
+      "median": 27.1,
+      "p95": 34.3,
+      "min": 17.2,
+      "max": 34.9,
+      "n": 88,
+      "unit": "ms"
+    },
+    "long tasks while typing": {
+      "median": 0,
+      "p95": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1,
+      "unit": "count"
+    },
+    "long task time while typing": {
+      "median": 0,
+      "p95": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1,
+      "unit": "ms"
+    },
+    "math render after typing": {
+      "median": 27,
+      "p95": 28,
+      "min": 24,
+      "max": 28,
+      "n": 6,
+      "unit": "ms"
+    },
+    "note switch": {
+      "median": 36,
+      "p95": 43,
+      "min": 30,
+      "max": 43,
+      "n": 8,
+      "unit": "ms"
+    },
+    "page preview showcase": {
+      "median": 51,
+      "p95": 205,
+      "min": 46,
+      "max": 205,
+      "n": 3,
+      "unit": "ms"
+    },
+    "js heap used": {
+      "median": 5.385,
+      "p95": 5.385,
+      "min": 5.385,
+      "max": 5.385,
+      "n": 1,
+      "unit": "MB"
+    },
+    "dom nodes": {
+      "median": 3500,
+      "p95": 3500,
+      "min": 3500,
+      "max": 3500,
+      "n": 1,
+      "unit": "count"
+    },
+    "keystroke script time 200KB": {
+      "median": 1.896,
+      "p95": 1.896,
+      "min": 1.896,
+      "max": 1.896,
+      "n": 1,
+      "unit": "ms"
+    },
+    "keystroke layout+style time 200KB": {
+      "median": 0.2051,
+      "p95": 0.2051,
+      "min": 0.2051,
+      "max": 0.2051,
+      "n": 1,
+      "unit": "ms"
+    },
+    "keystroke task time 200KB": {
+      "median": 3.686,
+      "p95": 3.686,
+      "min": 3.686,
+      "max": 3.686,
+      "n": 1,
+      "unit": "ms"
+    },
+    "open math-heavy note to rendered": {
+      "median": 42.2,
+      "p95": 42.2,
+      "min": 42.2,
+      "max": 42.2,
+      "n": 1,
+      "unit": "ms"
+    },
+    "widgets in viewport": {
+      "median": 12,
+      "p95": 12,
+      "min": 12,
+      "max": 12,
+      "n": 1,
+      "unit": "count"
+    },
+    "dom nodes math-heavy note": {
+      "median": 903,
+      "p95": 903,
+      "min": 903,
+      "max": 903,
+      "n": 1,
+      "unit": "count"
+    },
+    "theme toggle to re-rendered": {
+      "median": 12.2,
+      "p95": 22.3,
+      "min": 10.9,
+      "max": 22.3,
+      "n": 3,
+      "unit": "ms"
+    },
+    "scroll frame time math-heavy": {
+      "median": 16.7,
+      "p95": 33.3,
+      "min": 16.5,
+      "max": 33.4,
+      "n": 221,
+      "unit": "ms"
+    },
+    "scroll frames over 50ms": {
+      "median": 0,
+      "p95": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1,
+      "unit": "count"
+    },
+    "scroll script time math-heavy": {
+      "median": 55.09,
+      "p95": 55.09,
+      "min": 55.09,
+      "max": 55.09,
+      "n": 1,
+      "unit": "ms"
+    },
+    "dom elements preview long note": {
+      "median": 3974,
+      "p95": 3974,
+      "min": 3974,
+      "max": 3974,
+      "n": 1,
+      "unit": "count"
+    },
+    "preview pages": {
+      "median": 73,
+      "p95": 73,
+      "min": 73,
+      "max": 73,
+      "n": 1,
+      "unit": "pages"
+    },
+    "page preview long note": {
+      "median": 48,
+      "p95": 827,
+      "min": 40,
+      "max": 827,
+      "n": 3,
+      "unit": "ms"
+    },
+    "longest task during preview": {
+      "median": 0,
+      "p95": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1,
+      "unit": "ms"
+    },
+    "dom elements kept after closing preview": {
+      "median": 0,
+      "p95": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1,
+      "unit": "count"
+    },
+    "template thumbnails": {
+      "median": 438,
+      "p95": 438,
+      "min": 438,
+      "max": 438,
+      "n": 1,
+      "unit": "ms"
+    },
+    "typst fonts loaded at boot": {
+      "median": 1577,
+      "p95": 1577,
+      "min": 1577,
+      "max": 1577,
+      "n": 1,
+      "unit": "KB"
+    },
+    "typst font files at boot": {
+      "median": 2,
+      "p95": 2,
+      "min": 2,
+      "max": 2,
+      "n": 1,
+      "unit": "count"
+    },
+    "wasm loaded at boot": {
+      "median": 949.6,
+      "p95": 949.6,
+      "min": 949.6,
+      "max": 949.6,
+      "n": 1,
+      "unit": "KB"
+    },
+    "js modules at boot": {
+      "median": 2,
+      "p95": 2,
+      "min": 2,
+      "max": 2,
+      "n": 1,
+      "unit": "count"
+    },
+    "next boot to first equation": {
+      "median": 22.7,
+      "p95": 61,
+      "min": 22,
+      "max": 61,
+      "n": 10,
+      "unit": "ms"
+    }
+  },
+  "bundle": {
+    "js raw": {
+      "median": 876.6,
+      "p95": 876.6,
+      "min": 876.6,
+      "max": 876.6,
+      "n": 1,
+      "unit": "KB"
+    },
+    "js gzip": {
+      "median": 271.8,
+      "p95": 271.8,
+      "min": 271.8,
+      "max": 271.8,
+      "n": 1,
+      "unit": "KB"
+    },
+    "js entry raw": {
+      "median": 465,
+      "p95": 465,
+      "min": 465,
+      "max": 465,
+      "n": 1,
+      "unit": "KB"
+    },
+    "js entry gzip": {
+      "median": 149.4,
+      "p95": 149.4,
+      "min": 149.4,
+      "max": 149.4,
+      "n": 1,
+      "unit": "KB"
+    },
+    "js lazy raw": {
+      "median": 411.6,
+      "p95": 411.6,
+      "min": 411.6,
+      "max": 411.6,
+      "n": 1,
+      "unit": "KB"
+    },
+    "js lazy gzip": {
+      "median": 122.4,
+      "p95": 122.4,
+      "min": 122.4,
+      "max": 122.4,
+      "n": 1,
+      "unit": "KB"
+    },
+    "css raw": {
+      "median": 55.97,
+      "p95": 55.97,
+      "min": 55.97,
+      "max": 55.97,
+      "n": 1,
+      "unit": "KB"
+    },
+    "css gzip": {
+      "median": 10.9,
+      "p95": 10.9,
+      "min": 10.9,
+      "max": 10.9,
+      "n": 1,
+      "unit": "KB"
+    },
+    "wasm raw": {
+      "median": 28610,
+      "p95": 28610,
+      "min": 28610,
+      "max": 28610,
+      "n": 1,
+      "unit": "KB"
+    },
+    "wasm gzip": {
+      "median": 10860,
+      "p95": 10860,
+      "min": 10860,
+      "max": 10860,
+      "n": 1,
+      "unit": "KB"
+    },
+    "fonts raw": {
+      "median": 6955,
+      "p95": 6955,
+      "min": 6955,
+      "max": 6955,
+      "n": 1,
+      "unit": "KB"
+    },
+    "fonts gzip": {
+      "median": 4958,
+      "p95": 4958,
+      "min": 4958,
+      "max": 4958,
+      "n": 1,
+      "unit": "KB"
+    }
+  },
+  "core": {
+    "parse 2KB": {
+      "median": 0.01273,
+      "p95": 0.01399,
+      "min": 0.01231,
+      "max": 0.02132,
+      "n": 360,
+      "unit": "ms"
+    },
+    "parse 20KB": {
+      "median": 0.1243,
+      "p95": 0.1265,
+      "min": 0.1193,
+      "max": 0.1371,
+      "n": 152,
+      "unit": "ms"
+    },
+    "parse 200KB": {
+      "median": 1.36,
+      "p95": 1.51,
+      "min": 1.322,
+      "max": 1.747,
+      "n": 218,
+      "unit": "ms"
+    },
+    "collectPreamble 20KB": {
+      "median": 0.005921,
+      "p95": 0.006052,
+      "min": 0.002917,
+      "max": 0.006173,
+      "n": 256,
+      "unit": "ms"
+    },
+    "findCells 20KB": {
+      "median": 0.014,
+      "p95": 0.01465,
+      "min": 0.01247,
+      "max": 0.01635,
+      "n": 339,
+      "unit": "ms"
+    },
+    "searchReference word": {
+      "median": 0.01281,
+      "p95": 0.01394,
+      "min": 0.01232,
+      "max": 0.025,
+      "n": 356,
+      "unit": "ms"
+    },
+    "searchReference phrase": {
+      "median": 0.1031,
+      "p95": 0.125,
+      "min": 0.09643,
+      "max": 0.1621,
+      "n": 358,
+      "unit": "ms"
+    },
+    "searchSymbols": {
+      "median": 0.02467,
+      "p95": 0.02561,
+      "min": 0.02407,
+      "max": 0.02971,
+      "n": 190,
+      "unit": "ms"
+    },
+    "toPreamble all fields": {
+      "median": 0.01401,
+      "p95": 0.01628,
+      "min": 0.0137,
+      "max": 0.02187,
+      "n": 325,
+      "unit": "ms"
+    },
+    "buildOutput 5000 lines": {
+      "median": 0.2436,
+      "p95": 0.2782,
+      "min": 0.2375,
+      "max": 0.8234,
+      "n": 302,
+      "unit": "ms"
+    }
+  },
+  "editor": {
+    "decorations from scratch 20KB": {
+      "median": 0.4,
+      "p95": 0.675,
+      "min": 0.3747,
+      "max": 2.509,
+      "n": 340,
+      "unit": "ms"
+    },
+    "keystroke 20KB": {
+      "median": 0.0706,
+      "p95": 0.1352,
+      "min": 0.06475,
+      "max": 0.3633,
+      "n": 473,
+      "unit": "ms"
+    },
+    "cursor move 20KB": {
+      "median": 0.01401,
+      "p95": 0.01934,
+      "min": 0.01292,
+      "max": 0.0297,
+      "n": 319,
+      "unit": "ms"
+    },
+    "outline 20KB": {
+      "median": 0.161,
+      "p95": 0.1838,
+      "min": 0.1549,
+      "max": 0.2086,
+      "n": 230,
+      "unit": "ms"
+    },
+    "decorations from scratch 200KB": {
+      "median": 3.048,
+      "p95": 3.768,
+      "min": 2.949,
+      "max": 4.123,
+      "n": 95,
+      "unit": "ms"
+    },
+    "keystroke 200KB": {
+      "median": 0.4402,
+      "p95": 0.6352,
+      "min": 0.4069,
+      "max": 2.083,
+      "n": 151,
+      "unit": "ms"
+    },
+    "cursor move 200KB": {
+      "median": 0.04304,
+      "p95": 0.05902,
+      "min": 0.03913,
+      "max": 0.1341,
+      "n": 210,
+      "unit": "ms"
+    },
+    "outline 200KB": {
+      "median": 1.598,
+      "p95": 1.727,
+      "min": 1.557,
+      "max": 2.092,
+      "n": 186,
+      "unit": "ms"
+    },
+    "decorations from scratch 1000KB": {
+      "median": 17.6,
+      "p95": 21.6,
+      "min": 16.63,
+      "max": 21.6,
+      "n": 17,
+      "unit": "ms"
+    },
+    "keystroke 1000KB": {
+      "median": 2.051,
+      "p95": 3,
+      "min": 1.915,
+      "max": 5.543,
+      "n": 134,
+      "unit": "ms"
+    },
+    "cursor move 1000KB": {
+      "median": 0.172,
+      "p95": 0.2077,
+      "min": 0.1619,
+      "max": 0.3425,
+      "n": 416,
+      "unit": "ms"
+    },
+    "outline 1000KB": {
+      "median": 7.842,
+      "p95": 8.816,
+      "min": 7.443,
+      "max": 12.3,
+      "n": 38,
+      "unit": "ms"
+    },
+    "doc.toString 200KB": {
+      "median": 0.08058,
+      "p95": 0.09164,
+      "min": 0.07934,
+      "max": 0.09308,
+      "n": 225,
+      "unit": "ms"
+    },
+    "word count 200KB": {
+      "median": 0.4957,
+      "p95": 0.552,
+      "min": 0.474,
+      "max": 0.5898,
+      "n": 300,
+      "unit": "ms"
+    },
+    "keystroke + app subscribers 200KB": {
+      "median": 2.606,
+      "p95": 2.9,
+      "min": 2.537,
+      "max": 6.296,
+      "n": 111,
+      "unit": "ms"
+    },
+    "preamble keystroke 200KB": {
+      "median": 1.015,
+      "p95": 1.568,
+      "min": 0.9615,
+      "max": 4.248,
+      "n": 277,
+      "unit": "ms"
+    },
+    "decorations from scratch math-heavy (200 parts)": {
+      "median": 0.3958,
+      "p95": 0.6643,
+      "min": 0.3853,
+      "max": 1.316,
+      "n": 171,
+      "unit": "ms"
+    },
+    "keystroke math-heavy (200 parts)": {
+      "median": 0.05867,
+      "p95": 0.06971,
+      "min": 0.04683,
+      "max": 1.686,
+      "n": 4793,
+      "unit": "ms"
+    }
+  },
+  "typst": {
+    "cold start": {
+      "median": 76,
+      "p95": 76,
+      "min": 76,
+      "max": 76,
+      "n": 1,
+      "unit": "ms"
+    },
+    "math inline": {
+      "median": 0.5121,
+      "p95": 0.7049,
+      "min": 0.4663,
+      "max": 0.7342,
+      "n": 20,
+      "unit": "ms"
+    },
+    "math display": {
+      "median": 0.8613,
+      "p95": 1.79,
+      "min": 0.5708,
+      "max": 2.603,
+      "n": 20,
+      "unit": "ms"
+    },
+    "block table": {
+      "median": 4.182,
+      "p95": 7.883,
+      "min": 3.982,
+      "max": 7.883,
+      "n": 15,
+      "unit": "ms"
+    },
+    "math cached": {
+      "median": 0.05733,
+      "p95": 0.073,
+      "min": 0.05337,
+      "max": 0.08221,
+      "n": 50,
+      "unit": "ms"
+    },
+    "pages showcase": {
+      "median": 2.912,
+      "p95": 3.909,
+      "min": 2.69,
+      "max": 3.909,
+      "n": 5,
+      "unit": "ms"
+    },
+    "pages showcase count": {
+      "median": 2,
+      "p95": 2,
+      "min": 2,
+      "max": 2,
+      "n": 1,
+      "unit": "pages"
+    },
+    "math with 40-rule preamble": {
+      "median": 0.4605,
+      "p95": 0.5383,
+      "min": 0.4136,
+      "max": 0.5623,
+      "n": 20,
+      "unit": "ms"
+    },
+    "40 widgets cold, serial": {
+      "median": 19.92,
+      "p95": 19.92,
+      "min": 19.92,
+      "max": 19.92,
+      "n": 1,
+      "unit": "ms"
+    },
+    "svg size inline math": {
+      "median": 5.151,
+      "p95": 5.151,
+      "min": 5.151,
+      "max": 5.151,
+      "n": 1,
+      "unit": "KB"
+    },
+    "svg size table block": {
+      "median": 16.03,
+      "p95": 16.03,
+      "min": 16.03,
+      "max": 16.03,
+      "n": 1,
+      "unit": "KB"
+    },
+    "pages long doc": {
+      "median": 14.16,
+      "p95": 15.82,
+      "min": 13.45,
+      "max": 15.82,
+      "n": 3,
+      "unit": "ms"
+    },
+    "pages long doc count": {
+      "median": 59,
+      "p95": 59,
+      "min": 59,
+      "max": 59,
+      "n": 1,
+      "unit": "pages"
+    },
+    "pages long doc svg size": {
+      "median": 182.2,
+      "p95": 182.2,
+      "min": 182.2,
+      "max": 182.2,
+      "n": 1,
+      "unit": "KB"
+    },
+    "pdf showcase": {
+      "median": 12.48,
+      "p95": 16.16,
+      "min": 12.23,
+      "max": 16.16,
+      "n": 5,
+      "unit": "ms"
+    },
+    "pdf showcase size": {
+      "median": 136,
+      "p95": 136,
+      "min": 136,
+      "max": 136,
+      "n": 1,
+      "unit": "KB"
+    }
+  },
+  "webkit": {
+    "open 2000-note folder": {
+      "median": 743,
+      "p95": 743,
+      "min": 743,
+      "max": 743,
+      "n": 1,
+      "unit": "ms"
+    },
+    "ipc calls at launch, 200 folders": {
+      "median": 15,
+      "p95": 15,
+      "min": 15,
+      "max": 15,
+      "n": 1,
+      "unit": "count"
+    },
+    "ipc calls per autosave, 200 folders": {
+      "median": 2,
+      "p95": 2,
+      "min": 2,
+      "max": 2,
+      "n": 3,
+      "unit": "count"
+    },
+    "compiles per math note open": {
+      "median": 12,
+      "p95": 12,
+      "min": 12,
+      "max": 12,
+      "n": 1,
+      "unit": "count"
+    },
+    "page preview after edit": {
+      "median": 73,
+      "p95": 76,
+      "min": 66,
+      "max": 76,
+      "n": 5,
+      "unit": "ms"
+    },
+    "page preview after edit, data from worker": {
+      "median": 136.2,
+      "p95": 136.3,
+      "min": 136,
+      "max": 136.3,
+      "n": 5,
+      "unit": "KB"
+    },
+    "slow figure: last key to settled": {
+      "median": 154,
+      "p95": 154,
+      "min": 154,
+      "max": 154,
+      "n": 1,
+      "unit": "ms"
+    },
+    "slow figure: compiles for 20 keys": {
+      "median": 12,
+      "p95": 12,
+      "min": 12,
+      "max": 12,
+      "n": 1,
+      "unit": "count"
+    },
+    "python cell, 10000 lines": {
+      "median": 759,
+      "p95": 759,
+      "min": 759,
+      "max": 759,
+      "n": 1,
+      "unit": "ms"
+    },
+    "200 pages: preview cold": {
+      "median": 977,
+      "p95": 977,
+      "min": 977,
+      "max": 977,
+      "n": 1,
+      "unit": "ms"
+    },
+    "200 pages: preview after small edit at end": {
+      "median": 438,
+      "p95": 440,
+      "min": 430,
+      "max": 440,
+      "n": 3,
+      "unit": "ms"
+    },
+    "200 pages: preview after small edit near top": {
+      "median": 403,
+      "p95": 463,
+      "min": 392,
+      "max": 463,
+      "n": 3,
+      "unit": "ms"
+    },
+    "200 pages: preview after page-shifting edit near top": {
+      "median": 403,
+      "p95": 421,
+      "min": 394,
+      "max": 421,
+      "n": 3,
+      "unit": "ms"
+    },
+    "boot to shell": {
+      "median": 76,
+      "p95": 79,
+      "min": 76,
+      "max": 79,
+      "n": 10,
+      "unit": "ms"
+    },
+    "boot to editor": {
+      "median": 76,
+      "p95": 79,
+      "min": 76,
+      "max": 79,
+      "n": 10,
+      "unit": "ms"
+    },
+    "boot to first equation": {
+      "median": 267,
+      "p95": 271,
+      "min": 178,
+      "max": 271,
+      "n": 10,
+      "unit": "ms"
+    },
+    "boot to typst ready": {
+      "median": 205,
+      "p95": 212,
+      "min": 189,
+      "max": 212,
+      "n": 10,
+      "unit": "ms"
+    },
+    "domcontentloaded": {
+      "median": 58,
+      "p95": 60,
+      "min": 57,
+      "max": 60,
+      "n": 10,
+      "unit": "ms"
+    },
+    "keystroke to paint 200KB": {
+      "median": 24,
+      "p95": 40,
+      "min": 11,
+      "max": 42,
+      "n": 88,
+      "unit": "ms"
+    },
+    "long tasks while typing": {
+      "median": 0,
+      "p95": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1,
+      "unit": "count"
+    },
+    "long task time while typing": {
+      "median": 0,
+      "p95": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1,
+      "unit": "ms"
+    },
+    "math render after typing": {
+      "median": 4,
+      "p95": 18,
+      "min": 3,
+      "max": 18,
+      "n": 6,
+      "unit": "ms"
+    },
+    "open math-heavy note to rendered": {
+      "median": 73,
+      "p95": 73,
+      "min": 73,
+      "max": 73,
+      "n": 1,
+      "unit": "ms"
+    },
+    "widgets in viewport": {
+      "median": 12,
+      "p95": 12,
+      "min": 12,
+      "max": 12,
+      "n": 1,
+      "unit": "count"
+    },
+    "dom nodes math-heavy note": {
+      "median": 903,
+      "p95": 903,
+      "min": 903,
+      "max": 903,
+      "n": 1,
+      "unit": "count"
+    },
+    "theme toggle to re-rendered": {
+      "median": 11,
+      "p95": 16,
+      "min": 6,
+      "max": 16,
+      "n": 3,
+      "unit": "ms"
+    },
+    "scroll frame time math-heavy": {
+      "median": 17,
+      "p95": 26,
+      "min": 1,
+      "max": 30,
+      "n": 222,
+      "unit": "ms"
+    },
+    "scroll frames over 50ms": {
+      "median": 0,
+      "p95": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1,
+      "unit": "count"
+    },
+    "dom elements preview long note": {
+      "median": 3974,
+      "p95": 3974,
+      "min": 3974,
+      "max": 3974,
+      "n": 1,
+      "unit": "count"
+    },
+    "preview pages": {
+      "median": 73,
+      "p95": 73,
+      "min": 73,
+      "max": 73,
+      "n": 1,
+      "unit": "pages"
+    },
+    "page preview long note": {
+      "median": 54,
+      "p95": 842,
+      "min": 31,
+      "max": 842,
+      "n": 3,
+      "unit": "ms"
+    },
+    "dom elements kept after closing preview": {
+      "median": 0,
+      "p95": 0,
+      "min": 0,
+      "max": 0,
+      "n": 1,
+      "unit": "count"
+    },
+    "template thumbnails": {
+      "median": 428,
+      "p95": 428,
+      "min": 428,
+      "max": 428,
+      "n": 1,
+      "unit": "ms"
+    },
+    "typst fonts loaded at boot": {
+      "median": 1577,
+      "p95": 1577,
+      "min": 1577,
+      "max": 1577,
+      "n": 1,
+      "unit": "KB"
+    },
+    "typst font files at boot": {
+      "median": 2,
+      "p95": 2,
+      "min": 2,
+      "max": 2,
+      "n": 1,
+      "unit": "count"
+    },
+    "wasm loaded at boot": {
+      "median": 28610,
+      "p95": 28610,
+      "min": 28610,
+      "max": 28610,
+      "n": 1,
+      "unit": "KB"
+    },
+    "js modules at boot": {
+      "median": 2,
+      "p95": 2,
+      "min": 2,
+      "max": 2,
+      "n": 1,
+      "unit": "count"
+    },
+    "next boot to first equation": {
+      "median": 51,
+      "p95": 76,
+      "min": 40,
+      "max": 76,
+      "n": 10,
+      "unit": "ms"
+    }
+  }
+}

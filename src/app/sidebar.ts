@@ -148,6 +148,23 @@ function renderFiles() {
   rendering = false;
 }
 
+/** Another note is showing: move the highlight to it without rebuilding the tree. */
+function markActive(path: string | null) {
+  if (path === shownActive) return;
+  const panel = $('#panel-files');
+  const row = path === null ? null : panel.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`);
+  if (path !== null && !row) return renderFiles(); // not listed yet
+  panel.querySelectorAll('.tree-item.active').forEach((el) => {
+    el.classList.remove('active');
+    el.removeAttribute('aria-current');
+  });
+  shownActive = path;
+  if (!path || !row) return;
+  revealIn(path);
+  row.classList.add('active');
+  row.setAttribute('aria-current', 'page');
+}
+
 /** Put the name row at the top of its folder's notes (or folders). False if the folder is gone. */
 function placeNameRow(row: HTMLElement, dir: string, kind: 'note' | 'folder'): boolean {
   const panel = $('#panel-files');
@@ -467,7 +484,7 @@ export function initSidebar() {
   });
   files.subscribe(renderFiles);
   folders.subscribe(renderFiles);
-  current.subscribe(renderFiles);
+  current.subscribe(markActive);
   $('#panel-files').addEventListener('contextmenu', onFilesContextMenu);
   $('#panel-files').addEventListener('pointerdown', onDragStart);
   let outlined: string | null = null; // note the outline is for

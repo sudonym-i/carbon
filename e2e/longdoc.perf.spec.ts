@@ -1,7 +1,6 @@
 /**
  * Long-document measurements: a ~200-page note with figures (images, tables,
- * equations), cross-references and an outline. Not part of `pnpm perf` yet:
- * run with `playwright test e2e/longdoc.perf.spec.ts --project perf --workers 1`.
+ * equations), cross-references and an outline.
  *
  * Two paths matter:
  *  - typing in the editor: snippets compile on their own, the document never does;
@@ -12,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { record, summarize } from '../tests/support/perf';
 
 const HERE: string = (import.meta as any).dirname ?? __dirname;
 const png = readFileSync(resolve(HERE, '../assets/favicon.png'));
@@ -119,5 +119,9 @@ test('200-page note: typing and preview after edits', async ({ carbon, page }) =
   for (const [k, v] of Object.entries(samples)) out[`preview after ${k}`] = stats(v);
   out['pages at end'] = pagesAfter;
   console.log(JSON.stringify(out, null, 2));
+  record(test.info().project.name === 'perf' ? 'browser' : 'webkit', {
+    '200 pages: preview cold': summarize([cold.ms], 'ms'),
+    ...Object.fromEntries(Object.entries(samples).map(([k, v]) => [`200 pages: preview after ${k}`, summarize(v, 'ms')])),
+  });
   expect(cold.pages).toBeGreaterThan(150);
 });

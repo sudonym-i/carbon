@@ -4,6 +4,7 @@
  *
  *   node scripts/perf-report.mjs                 # table + budget check
  *   node scripts/perf-report.mjs --warn          # report breaches, exit 0
+ *   node scripts/perf-report.mjs --counts        # check only `$counts`, which hold on any machine; a missing one fails too
  *   node scripts/perf-report.mjs --save-baseline # store current results as the baseline
  *   node scripts/perf-report.mjs --markdown      # GitHub step-summary table
  */
@@ -26,7 +27,10 @@ if (args.has('--save-baseline')) {
   process.exit(0);
 }
 
-const budgets = read(root + 'budgets.json');
+const { $counts: counts, ...budgets } = read(root + 'budgets.json');
+const countsOnly = args.has('--counts');
+/** Limits for a metric: counts always apply, times unless only counts are checked. */
+const budgetOf = (suite, name) => counts[suite]?.[name] ?? (countsOnly ? undefined : budgets[suite]?.[name]);
 const baseline = existsSync(root + 'baseline.json') ? read(root + 'baseline.json') : {};
 const rows = [];
 let breaches = 0;
@@ -34,7 +38,8 @@ let missing = 0;
 
 for (const [suite, metrics] of Object.entries(results)) {
   for (const [name, m] of Object.entries(metrics)) {
-    const budget = budgets[suite]?.[name];
+    const budget = budgetOf(suite, name);
+    if (countsOnly && !budget) continue;
     const checks = budget ? Object.entries(budget).map(([stat, max]) => ({ stat, max, ok: m[stat] <= max })) : [];
     const failed = checks.filter((c) => !c.ok);
     breaches += failed.length;
@@ -52,9 +57,10 @@ for (const [suite, metrics] of Object.entries(results)) {
     });
   }
 }
-for (const [suite, metrics] of Object.entries(budgets)) {
-  if (suite.startsWith('$')) continue;
-  for (const name of Object.keys(metrics)) if (!results[suite]?.[name]) missing++;
+for (const limits of countsOnly ? [counts] : [counts, budgets]) {
+  for (const [suite, metrics] of Object.entries(limits)) {
+    for (const name of suite.startsWith('$') ? [] : Object.keys(metrics)) if (!results[suite]?.[name]) missing++;
+  }
 }
 
 if (args.has('--markdown')) {
@@ -64,6 +70,7 @@ if (args.has('--markdown')) {
 } else console.table(rows);
 
 if (missing) console.log(`${missing} budgeted metric(s) have no result (suite not run).`);
+if (missing && countsOnly) process.exitCode = 1;
 if (breaches) {
   console.log(`${breaches} budget breach(es).`);
   // In CI (report only), flag each breach as an annotation on the run.
