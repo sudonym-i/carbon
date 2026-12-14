@@ -6,7 +6,7 @@ import { imagePaste } from './images';
 import { milestonePainted } from './launch';
 import { invalidateAsset, setAssetLoader, setNoteDir } from '../typst/render';
 import { FileVault, Vault } from '../vault';
-import { activeTab, current, dirOf, displayName, editorState, files, folders, requireVault, saveStatus, store, Tab, tabs, vault, vaultKey, view } from './state';
+import { activeTab, batch, current, dirOf, displayName, editorState, files, folders, requireVault, saveStatus, store, Tab, tabs, vault, vaultKey, view } from './state';
 import { confirmDialog, toast } from './ui';
 
 const states = new Map<string, EditorState>(); // keeps undo history & cursor per note
@@ -52,11 +52,16 @@ async function flushSave() {
   }
 }
 
+const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+
 async function refreshFiles() {
   const v = vault.get();
   const scan = v ? await v.scan() : { files: [], folders: [] };
-  files.set(scan.files);
-  folders.set(scan.folders);
+  // Most passes find nothing new: leave the file tree alone then.
+  batch(() => {
+    if (!sameList(files.get(), scan.files)) files.set(scan.files);
+    if (!sameList(folders.get(), scan.folders)) folders.set(scan.folders);
+  });
 }
 
 /** Notes can only be created, renamed or deleted in a folder. */
@@ -626,8 +631,10 @@ export async function loadVault(v: Vault | null) {
   const list = scan.files;
   vault.set(v);
   setAssetLoader(v ? (p) => v.readBytes(p) : null);
-  files.set(list);
-  folders.set(scan.folders);
+  batch(() => {
+    files.set(list);
+    folders.set(scan.folders);
+  });
   if (!v) return;
   startWatching(v);
   if (v instanceof FileVault) return openNote(v.file);

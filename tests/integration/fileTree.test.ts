@@ -294,3 +294,26 @@ describe('file tree', () => {
     expect(app.fake.fs.exists('/n/x')).toBe(false);
   });
 });
+
+describe('file tree updates', () => {
+  it('opening another note moves the highlight without rebuilding the rows', async () => {
+    const app = await bootApp({ folder: '/n', files });
+    const a = row('[data-path="a.typ"]');
+    expect(a.classList.contains('active')).toBe(true);
+    await app.notes.openNote('sub/deep/d.typ');
+    expect(row('[data-path="a.typ"]')).toBe(a);
+    expect(a.classList.contains('active')).toBe(false);
+    expect(a.hasAttribute('aria-current')).toBe(false);
+    expect(row('[data-path="sub/deep/d.typ"]').getAttribute('aria-current')).toBe('page');
+    expect(panel().querySelectorAll('.tree-item.active')).toHaveLength(1);
+  });
+
+  it('opening a note inside a collapsed folder expands it', async () => {
+    const app = await bootApp({ folder: '/n', files });
+    row('[data-dir="sub"]').click();
+    expect(row('[data-children="sub"]').classList.contains('collapsed')).toBe(true);
+    await app.notes.openNote('sub/c.typ');
+    expect(row('[data-children="sub"]').classList.contains('collapsed')).toBe(false);
+    expect(row('[data-dir="sub"]').getAttribute('aria-expanded')).toBe('true');
+  });
+});
