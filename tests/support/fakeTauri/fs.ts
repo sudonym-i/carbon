@@ -90,6 +90,18 @@ export class FakeFs {
     for (const f of this.files.keys()) add(f, false);
     return [...seen.values()];
   }
+  /** What the native `scan_folder` lists (src-tauri/src/scan.rs). */
+  scan(root: string): { files: string[]; folders: string[] } {
+    root = norm(root);
+    if (!this.dirs.has(root)) throw new Error(`Folder not found: ${root}`);
+    const prefix = root === '/' ? '/' : root + '/';
+    const listed = (p: string) => p.startsWith(prefix) && !/(^|\/)(\.|node_modules(\/|$))/.test(p.slice(prefix.length));
+    const rel = (p: string) => p.slice(prefix.length);
+    return {
+      files: [...this.files.keys()].filter((p) => p.endsWith('.typ') && listed(p)).map(rel),
+      folders: [...this.dirs].filter((p) => p !== root && listed(p)).map(rel),
+    };
+  }
   remove(p: string, recursive = false) {
     p = norm(p);
     if (this.files.delete(p)) return this.changed([p], 'remove');
