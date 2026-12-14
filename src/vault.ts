@@ -74,16 +74,24 @@ export class FolderVault implements Vault {
   private async ensureParent(path: string) {
     if (path.includes('/')) await mkdir(parentDir(this.abs(path)), { recursive: true });
   }
-  async write(path: string, content: string) {
-    await this.ensureParent(path);
-    await writeTextFile(this.abs(path), content);
+  /** Write, creating the folders above `path` only if that fails: they nearly always exist. */
+  private async writing(path: string, write: () => Promise<void>) {
+    try {
+      await write();
+    } catch (e) {
+      if (!path.includes('/')) throw e;
+      await this.ensureParent(path);
+      await write();
+    }
+  }
+  write(path: string, content: string) {
+    return this.writing(path, () => writeTextFile(this.abs(path), content));
   }
   readBytes(path: string) {
     return readFile(this.abs(path));
   }
-  async writeBytes(path: string, content: Uint8Array) {
-    await this.ensureParent(path);
-    await writeFile(this.abs(path), content);
+  writeBytes(path: string, content: Uint8Array) {
+    return this.writing(path, () => writeFile(this.abs(path), content));
   }
   exists(path: string) {
     return exists(this.abs(path));
