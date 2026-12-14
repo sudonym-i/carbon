@@ -54,9 +54,10 @@ async function flushSave() {
 
 const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
+const listVault = async (v: Vault | null): ReturnType<Vault['scan']> => (v ? v.scan() : { files: [], folders: [] });
+
 async function refreshFiles() {
-  const v = vault.get();
-  const scan = v ? await v.scan() : { files: [], folders: [] };
+  const scan = await listVault(vault.get());
   // Most passes find nothing new: leave the file tree alone then.
   batch(() => {
     if (!sameList(files.get(), scan.files)) files.set(scan.files);
@@ -81,6 +82,16 @@ export function setStartRename(fn: () => void) {
 let refreshAssets = () => {};
 export function setRefreshAssets(fn: () => void) {
   refreshAssets = fn;
+}
+
+/**
+ * Read a vault's Typst settings; what it returns applies them (set by
+ * settings.ts). Split in two so they are in place before the first note shows:
+ * its equations would otherwise compile with the wrong rules, and then again.
+ */
+let readSettings: (v: Vault | null) => Promise<() => void> = async () => () => {};
+export function setReadSettings(fn: typeof readSettings) {
+  readSettings = fn;
 }
 
 /** Focus the editor unless the reading view is showing (set by reading.ts). */
@@ -627,10 +638,11 @@ export async function loadVault(v: Vault | null) {
   editorState.set(null);
   tabs.set([]);
   // Read the folder before switching, so a missing folder leaves things as they were.
-  const scan = v ? await v.scan() : { files: [], folders: [] };
+  const [scan, applySettings] = await Promise.all([listVault(v), readSettings(v)]);
   const list = scan.files;
   vault.set(v);
   setAssetLoader(v ? (p) => v.readBytes(p) : null);
+  applySettings();
   batch(() => {
     files.set(list);
     folders.set(scan.folders);

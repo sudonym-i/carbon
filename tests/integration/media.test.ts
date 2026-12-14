@@ -63,6 +63,20 @@ describe('folder Typst settings', () => {
     await until(() => (render.setDefaults as any).mock.calls.some((c: any[]) => c[0].preview.includes('#show heading: smallcaps')), { message: 'defaults applied' });
   });
 
+  it('applies them before the first note renders, so its equations compile once', async () => {
+    const settings = { values: {}, custom: '#show math.equation: set text(red)' };
+    const app = await bootApp({ folder: '/n', files: { '/n/a.typ': 'Text\n\nand $x^2$ here', '/n/.carbon/typst.json': JSON.stringify(settings) } });
+    const render = (await import('../../src/typst/render')) as any;
+    const note = () => render.renderMath.mock.calls.filter((c: any[]) => c[0] === '$x^2$');
+    await until(() => note().length, { message: 'equation' });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(note()).toHaveLength(1);
+    const applied = render.setDefaults.mock.calls.findIndex((c: any[]) => c[0].preview.includes('set text(red)'));
+    const first = render.renderMath.mock.calls.findIndex((c: any[]) => c[0] === '$x^2$');
+    expect(render.setDefaults.mock.invocationCallOrder[applied]).toBeLessThan(render.renderMath.mock.invocationCallOrder[first]);
+    expect(app.fake.unknown).toEqual([]);
+  });
+
   it('corrupt settings fall back to empty', async () => {
     const app = await bootApp({ folder: '/n', files: { '/n/a.typ': '', '/n/.carbon/typst.json': '{nope' } });
     expect(app.state.vault.get()).not.toBeNull();

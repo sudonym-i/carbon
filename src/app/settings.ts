@@ -10,6 +10,7 @@ import { emptySettings, toPreamble, TypstSettings } from '../typst/settings';
 import { setDefaults } from '../typst/render';
 import { FolderVault, Vault } from '../vault';
 import { lazy } from './lazy';
+import { setReadSettings } from './notes';
 import { refreshStyle } from './reading';
 import { signal, store, vault } from './state';
 import { setDocSize } from './textSize';
@@ -66,9 +67,10 @@ export function update(fn: (s: TypstSettings) => TypstSettings) {
 
 export function initSettings() {
   typstSettings.subscribe(apply);
-  const reload = async (v: Vault | null) => typstSettings.set(await load(v));
-  vault.subscribe(reload);
-  reload(vault.get());
+  setReadSettings(async (v) => {
+    const s = await load(v);
+    return () => typstSettings.set(s);
+  });
   dialog.prefetch();
 }
 
