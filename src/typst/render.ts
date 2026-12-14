@@ -207,6 +207,9 @@ function engine(): Engine {
   return current;
 }
 
+/** Start loading the compiler, so it is ready when the first render asks for it. */
+export const warmUp = () => void engine();
+
 /** Load the files `mainContent` uses, then compile it (again on a fresh engine if the worker stopped). */
 async function compileWith(req: CompileRequest): Promise<CompileResult> {
   for (;;) {

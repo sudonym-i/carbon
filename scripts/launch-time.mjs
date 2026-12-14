@@ -38,10 +38,11 @@ if (!existsSync(bin)) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** The first run is handed the folder, as Finder would; the others reopen it as the last one used. */
 async function launch(i) {
   const log = join(tmpdir(), `carbon-launch-${process.pid}-${i}.json`);
   rmSync(log, { force: true });
-  const app = spawn(bin, [target], { env: { ...process.env, CARBON_LAUNCH_LOG: log }, stdio: 'ignore' });
+  const app = spawn(bin, i ? [] : [target], { env: { ...process.env, CARBON_LAUNCH_LOG: log }, stdio: 'ignore' });
   try {
     for (let waited = 0; waited < 30_000; waited += 50) {
       await sleep(50);
@@ -71,6 +72,8 @@ for (const [k, name] of Object.entries(names)) {
   const xs = warm.map((s) => s[k]).filter((x) => x !== undefined);
   if (xs.length) out[name] = metric(xs);
   if (first[k] !== undefined) out[`${name} (first run)`] = metric([first[k]]);
+  // Carbon's own share, without the process and webview startup before it.
+  if (xs.length && k !== 'page') out[name.replace('launch', 'page')] = metric(warm.filter((s) => s[k] !== undefined).map((s) => s[k] - s.page));
 }
 const dir = join(root, 'perf/results');
 mkdirSync(dir, { recursive: true });
