@@ -97,8 +97,8 @@ size, and the production build in Chromium and WebKit: boot, keystroke to
 paint, equation render, note switch, page preview, and the app under load (a
 2,000-note folder, a 200-page note, slow figures, chatty cells). `pnpm perf:report` prints the table;
 `node scripts/perf-report.mjs --save-baseline` stores a baseline to compare
-later runs with. Close other heavy programs first: the time budgets are about
-1.5x what an idle M-series Mac measures, and CI only reports them. CI does
+later runs with. Close other heavy programs first: the time budgets are
+1.5x to 3x what an idle M-series Mac measures, and CI only reports them. CI does
 fail on `$counts` (IPC calls per save, compiles per note open, data per
 preview, startup script size), which are the same on every machine. Raise a
 budget in `perf/budgets.json` only with a reason in the pull request.

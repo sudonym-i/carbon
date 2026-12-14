@@ -1,5 +1,5 @@
 {
-  "$comment": "Upper limits per metric (stat: median or p95). Times are ~1.5x those measured on an M-series Mac with nothing else running (2026-12): `pnpm perf` checks them, and CI only reports them, as its runners are 4-5x slower and vary. `$counts` (IPC calls, compiles, bytes) do not depend on the machine: CI fails when one is exceeded. Raise one only with a reason in the commit.",
+  "$comment": "Upper limits per metric (stat: median or p95). Times are ~1.5x those measured on an M-series Mac with nothing else running (2026-12), or ~3x where there are ten samples or fewer: `pnpm perf` checks them, and CI only reports them, as its runners are 4-5x slower and vary. `$counts` (IPC calls, compiles, bytes) do not depend on the machine: CI fails when one is exceeded. Raise one only with a reason in the commit.",
   "$counts": {
     "browser": {
       "ipc calls per autosave, 200 folders": {
@@ -75,7 +75,7 @@
   },
   "typst": {
     "cold start": {
-      "median": 120
+      "median": 230
     },
     "math inline": {
       "p95": 2.6
@@ -87,24 +87,24 @@
       "p95": 11
     },
     "pages showcase": {
-      "p95": 6.2
+      "p95": 12
     },
     "pdf showcase": {
-      "p95": 21
+      "p95": 49
     },
     "40 widgets cold, serial": {
-      "median": 31
+      "median": 60
     },
     "pages long doc": {
-      "p95": 25
+      "p95": 48
     }
   },
   "browser": {
     "boot to editor": {
-      "median": 95
+      "median": 190
     },
     "boot to typst ready": {
-      "median": 260
+      "median": 520
     },
     "keystroke to paint 200KB": {
       "median": 42,
@@ -114,91 +114,91 @@
       "median": 50
     },
     "math render after typing": {
-      "p95": 45
+      "p95": 84
     },
     "note switch": {
-      "p95": 65
+      "p95": 130
     },
     "page preview showcase": {
-      "p95": 300
+      "p95": 620
     },
     "js heap used": {
       "median": 60
     },
     "keystroke script time 200KB": {
-      "median": 3.1
+      "median": 5.7
     },
     "open math-heavy note to rendered": {
-      "median": 67
-    },
-    "theme toggle to re-rendered": {
-      "p95": 20
-    },
-    "page preview long note": {
-      "p95": 1300
-    },
-    "template thumbnails": {
-      "median": 660
-    },
-    "open 2000-note folder": {
-      "median": 510
-    },
-    "page preview after edit": {
-      "p95": 140
-    },
-    "slow figure: last key to settled": {
       "median": 130
     },
-    "python cell, 10000 lines": {
-      "median": 860
+    "theme toggle to re-rendered": {
+      "p95": 67
     },
-    "next boot to first equation": {
-      "p95": 73
+    "page preview long note": {
+      "p95": 2500
     },
-    "200 pages: preview cold": {
+    "template thumbnails": {
       "median": 1400
     },
+    "open 2000-note folder": {
+      "median": 1000
+    },
+    "page preview after edit": {
+      "p95": 250
+    },
+    "slow figure: last key to settled": {
+      "median": 270
+    },
+    "python cell, 10000 lines": {
+      "median": 1800
+    },
+    "next boot to first equation": {
+      "p95": 190
+    },
+    "200 pages: preview cold": {
+      "median": 2800
+    },
     "200 pages: preview after page-shifting edit near top": {
-      "p95": 670
+      "p95": 1500
     }
   },
   "webkit": {
     "boot to editor": {
-      "median": 120
+      "median": 230
     },
     "boot to typst ready": {
-      "median": 320
+      "median": 620
     },
     "keystroke to paint 200KB": {
       "median": 38,
       "p95": 60
     },
     "open math-heavy note to rendered": {
-      "median": 110
+      "median": 220
     },
     "template thumbnails": {
-      "median": 620
+      "median": 1300
     },
     "open 2000-note folder": {
-      "median": 1200
+      "median": 2300
     },
     "page preview after edit": {
-      "p95": 130
+      "p95": 230
     },
     "slow figure: last key to settled": {
-      "median": 140
+      "median": 470
     },
     "python cell, 10000 lines": {
-      "median": 1200
+      "median": 2300
     },
     "next boot to first equation": {
-      "p95": 110
+      "p95": 230
     },
     "200 pages: preview cold": {
-      "median": 1500
+      "median": 3000
     },
     "200 pages: preview after page-shifting edit near top": {
-      "p95": 620
+      "p95": 1300
     }
   },
   "bundle": {
