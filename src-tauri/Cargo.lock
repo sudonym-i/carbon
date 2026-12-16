@@ -431,6 +431,7 @@ dependencies = [
 name = "carbon"
 version = "0.1.0"
 dependencies = [
+ "brotli-decompressor",
  "libc",
  "log",
  "notify",

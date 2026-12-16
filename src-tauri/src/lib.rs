@@ -1,4 +1,5 @@
 mod boot;
+mod compiler;
 mod kernel;
 mod scan;
 mod trash_bin;
@@ -93,6 +94,7 @@ pub fn run() {
   allow_spellcheck();
   let app = tauri::Builder::default()
     .manage(Started(std::time::SystemTime::now()))
+    .manage(compiler::Unpacking::start())
     .manage(PendingOpens::default())
     .manage(kernel::Kernels::default())
     .plugin(tauri_plugin_fs::init())
@@ -100,6 +102,7 @@ pub fn run() {
     .plugin(tauri_plugin_persisted_scope::init())
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_opener::init())
+    .register_asynchronous_uri_scheme_protocol("compiler", compiler::serve)
     .invoke_handler(tauri::generate_handler![
       launch_milestones,
       take_opened_paths,
