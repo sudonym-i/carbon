@@ -88,6 +88,7 @@ function fold(group: HTMLElement, open: boolean, slide: boolean) {
 /** Expand or collapse a folder (`sub` or `sub/deep`) in place, without re-rendering the tree. */
 export function setFolderOpen(path: string, open: boolean, slide = false) {
   if (open === !collapsed.has(path)) return;
+  fillTo(open ? `${path}/` : path);
   if (open) collapsed.delete(path);
   else collapsed.add(path);
   saveCollapsed();
@@ -104,6 +105,7 @@ function pointOut(path: string) {
   const parts = path.split('/');
   const folderAbove = parts.findIndex((_, i) => i < parts.length - 1 && collapsed.has(parts.slice(0, i + 1).join('/')));
   const sel = CSS.escape(folderAbove < 0 ? path : parts.slice(0, folderAbove + 1).join('/'));
+  fillTo(path);
   const row = panel.querySelector<HTMLElement>(`[data-path="${sel}"], [data-dir="${sel}"]`);
   if (!row) return;
   row.scrollIntoView({ block: 'nearest' });
@@ -117,12 +119,73 @@ function revealIn(path: string) {
   parts.forEach((_, i) => setFolderOpen(parts.slice(0, i + 1).join('/'), true));
 }
 
+// ---------------------------------------------------------------- big folders
+
+/**
+ * A folder with more notes than this gets the rows of its subfolders when they
+ * come near the view (or are needed), instead of thousands at launch. Until
+ * then a subfolder's group is empty, and as tall as its rows will be.
+ */
+const MANY_ROWS = 400;
+let lazyRows = false;
+/** Folders whose rows are not made yet. */
+const unfilled = new Map<string, { group: HTMLElement; rows: () => HTMLElement[] }>();
+const nearView =
+  typeof IntersectionObserver === 'undefined'
+    ? null
+    : new IntersectionObserver((seen) => seen.forEach((e) => e.isIntersecting && fill((e.target as HTMLElement).dataset.children!)), { rootMargin: '1000px' });
+
+function fill(dir: string) {
+  const of = unfilled.get(dir);
+  if (!of) return;
+  unfilled.delete(dir);
+  nearView?.unobserve(of.group);
+  of.group.classList.remove('unfilled');
+  of.group.append(...of.rows());
+}
+
+/** Make the rows of every folder above a path, so its own row exists (`sub/` includes the rows in `sub`). */
+function fillTo(path: string) {
+  if (!unfilled.size) return;
+  const parts = path.split('/').slice(0, -1);
+  parts.forEach((_, i) => fill(parts.slice(0, i + 1).join('/')));
+}
+
+/** Make the rows in view right now, rather than a frame later. */
+function fillView() {
+  if (!unfilled.size) return;
+  const view = $('#panel-files').getBoundingClientRect();
+  for (const [dir, { group }] of unfilled) {
+    if (!group.offsetParent) continue; // in a closed folder
+    const r = group.getBoundingClientRect();
+    // Folders inside come later in the map, so this loop reaches them too.
+    if (r.bottom >= view.top && r.top <= view.bottom) fill(dir);
+  }
+}
+
+/** Rows a folder shows, with those of the open folders in it. */
+function countRows(dir: Dir, prefix: string): number {
+  let n = dir.files.length + dir.dirs.size;
+  for (const [name, sub] of dir.dirs) if (!collapsed.has(prefix + name)) n += countRows(sub, `${prefix}${name}/`);
+  return n;
+}
+
+/** Compares names by the user's locale; `localeCompare` would look the rules up for every pair. */
+const byName = new Intl.Collator().compare;
+
 /** `prefix` is the folder's path with a trailing slash (`''` at the top). */
 function renderDir(dir: Dir, active: string | null, prefix = ''): HTMLElement[] {
   const out: HTMLElement[] = [];
-  for (const [name, sub] of [...dir.dirs].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [name, sub] of [...dir.dirs].sort(([a], [b]) => byName(a, b))) {
     const path = prefix + name;
     const open = !collapsed.has(path);
+    const group = h('div', { class: 'tree-children' + (open ? '' : ' collapsed'), role: 'group', 'data-children': path });
+    if (lazyRows) {
+      group.classList.add('unfilled');
+      group.style.setProperty('--rows', String(countRows(sub, `${path}/`)));
+      unfilled.set(path, { group, rows: () => renderDir(sub, shownActive, `${path}/`) });
+      nearView!.observe(group);
+    } else group.append(...renderDir(sub, active, `${path}/`));
     out.push(
       h(
         'button',
@@ -142,7 +205,7 @@ function renderDir(dir: Dir, active: string | null, prefix = ''): HTMLElement[] 
         icon(icons.folder),
         h('span', { class: 'tree-label' }, name),
       ),
-      h('div', { class: 'tree-children' + (open ? '' : ' collapsed'), role: 'group', 'data-children': path }, ...renderDir(sub, active, path + '/')),
+      group,
     );
   }
   for (const path of dir.files) {
@@ -182,7 +245,12 @@ function renderFiles() {
   shownActive = active;
   const typing = pending && document.activeElement === pending.input;
   rendering = true;
+  lazyRows = nearView !== null && files.get().length + folders.get().length > MANY_ROWS;
+  unfilled.clear();
+  nearView?.disconnect();
   panel.replaceChildren(...renderDir(buildTree(files.get(), folders.get()), active));
+  if (active) fillTo(active);
+  fillView();
   // Re-renders (e.g. from the folder watcher) keep a half-typed name.
   if (pending && !placeNameRow(pending.row, pending.dir, pending.kind)) pending = null;
   if (typing) pending?.input.focus();
@@ -194,6 +262,7 @@ function markActive() {
   const path = activeNote();
   if (path === shownActive) return;
   const panel = $('#panel-files');
+  if (path !== null) fillTo(path);
   const row = path === null ? null : panel.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`);
   if (path !== null && !row) return renderFiles(); // not listed yet
   panel.querySelectorAll('.tree-item.active').forEach((el) => {
@@ -212,6 +281,7 @@ function markActive() {
 function placeNameRow(row: HTMLElement, dir: string, kind: 'note' | 'folder'): boolean {
   const panel = $('#panel-files');
   const folder = dir.slice(0, -1);
+  fillTo(dir);
   let parent = dir ? panel.querySelector<HTMLElement>(`[data-children="${CSS.escape(folder)}"]`) : panel;
   if (!parent) {
     const folderRow = panel.querySelector(`[data-dir="${CSS.escape(folder)}"]`);
