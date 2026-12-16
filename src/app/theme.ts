@@ -1,5 +1,6 @@
 /** Light / dark theme. Follows the system until the user picks one. */
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { withoutTransitions } from './dom';
 import { refreshStyle } from './reading';
 import { signal, store } from './state';
 
@@ -17,7 +18,8 @@ export function toggleTheme() {
 
 export function initTheme() {
   const apply = (t: Theme) => {
-    document.documentElement.dataset.theme = t;
+    // All at once: fading only the elements that have transitions leaves their text behind.
+    withoutTransitions(() => (document.documentElement.dataset.theme = t));
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(document.body).backgroundColor);
     refreshStyle();
     // The window's vibrancy material follows the native appearance; keep it in step.
