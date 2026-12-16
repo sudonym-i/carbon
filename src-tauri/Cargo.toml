@@ -18,7 +18,8 @@ tauri-build = { version = "2.7.6", features = [] }
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
-tauri = { version = "2.12.7", features = ["macos-private-api"] }
+# The default features without `dynamic-acl`: Carbon adds no permissions at run time.
+tauri = { version = "2.12.7", default-features = false, features = ["wry", "compression", "common-controls-v6", "x11", "dbus", "macos-private-api"] }
 tauri-plugin-log = "2"
 tauri-plugin-fs = "2.7.1"
 notify = { version = "8", features = ["serde"] }
@@ -38,3 +39,13 @@ libc = "0.2"
 lto = "fat"
 codegen-units = 1
 strip = true
+# Small rather than fast: the app's own work is file reading and messages...
+opt-level = "s"
+
+# ...except for what unpacks the assets at launch and reads every message.
+[profile.release.package.brotli-decompressor]
+opt-level = 3
+[profile.release.package.serde_json]
+opt-level = 3
+[profile.release.package.memchr]
+opt-level = 3
