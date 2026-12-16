@@ -1,6 +1,7 @@
 mod boot;
 mod kernel;
 mod scan;
+mod trash_bin;
 mod watch;
 
 use std::path::PathBuf;
@@ -75,8 +76,21 @@ fn handle_opened(app: &tauri::AppHandle, paths: Vec<PathBuf>) {
   let _ = app.emit("open-paths", ());
 }
 
+/// A macOS web view only marks misspelled words once its app says so, whatever
+/// the page asks for. Registered as a default, so the user's own choice in the
+/// system's spelling menu still wins. Must run before the web view is made.
+#[cfg(target_os = "macos")]
+fn allow_spellcheck() {
+  use objc2_foundation::{ns_string, NSDictionary, NSNumber, NSUserDefaults};
+  let on = NSNumber::new_bool(true);
+  let defaults = NSDictionary::from_slices(&[ns_string!("WebContinuousSpellCheckingEnabled")], &[&****on]);
+  unsafe { NSUserDefaults::standardUserDefaults().registerDefaults(&defaults) };
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+  #[cfg(target_os = "macos")]
+  allow_spellcheck();
   let app = tauri::Builder::default()
     .manage(Started(std::time::SystemTime::now()))
     .manage(PendingOpens::default())
@@ -92,6 +106,7 @@ pub fn run() {
       open_folder,
       boot::boot,
       scan::scan_folder,
+      trash_bin::trash_path,
       watch::watch_path,
       kernel::python_check,
       kernel::pip_run,

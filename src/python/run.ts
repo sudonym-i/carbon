@@ -8,7 +8,8 @@ import type { EditorState } from '@codemirror/state';
 import { isolateHistory } from '@codemirror/commands';
 import { remove } from '@tauri-apps/plugin-fs';
 import { noteState, updateNote } from '../app/notes';
-import { current, dirOf, displayName, requireVault, store, tabs, vault, vaultKey } from '../app/state';
+import { current, dirOf, displayName, requireVault, store, tabs, vault, vaultKey, view } from '../app/state';
+import { animate } from '../app/dom';
 import { toast } from '../app/ui';
 import { FileVault, parentDir } from '../vault';
 import { buildOutput, findCells, hash, imageExpr, Part, pngWidth, svgWidth, typstString } from './cells';
@@ -95,6 +96,13 @@ function flushStreams() {
   }
 }
 
+/** Ease in the output that was just written at `pos`. */
+function fadeInOutput(pos: number) {
+  const v = view();
+  const el = [...v.contentDOM.querySelectorAll<HTMLElement>('.cb-output')].find((o) => v.posAtDOM(o) === pos);
+  if (el) animate(el, [{ opacity: 0 }, { opacity: 1 }], 180);
+}
+
 /** Write a finished run's outputs under its cell. */
 async function writeOutput(path: string, id: string, done: Done) {
   const before = noteState(path);
@@ -103,6 +111,7 @@ async function writeOutput(path: string, id: string, done: Done) {
   const cell = findCells(before.doc.toString()).find((c) => c.from === run.pos);
   if (!cell) return;
   const region = buildOutput(cell.hash, done.count, await toParts(path, cell.hash, done.outputs));
+  let at = -1;
   updateNote(path, (state) => {
     // Find the cell again: the note may have changed while images were saved.
     const r = runFor(state, id);
@@ -112,8 +121,10 @@ async function writeOutput(path: string, id: string, done: Done) {
     const to = c.output?.to ?? c.to;
     const insert = region ? `\n${region}` : '';
     if (state.sliceDoc(from, to) === insert) return null;
+    if (insert) at = from + 1;
     return { changes: { from, to, insert }, annotations: [isolateHistory.of('full')], userEvent: 'carbon.output' };
   });
+  if (at >= 0 && path === current.get()) fadeInOutput(at);
 }
 
 /**
@@ -136,11 +147,12 @@ async function runCell(view: EditorView, pos: number, stopOnError = false): Prom
     const r = state && runFor(state, id);
     const now = r && state && findCells(state.doc.toString()).find((c) => c.from === r.pos);
     if (!now || cancelled.has(id)) return false;
-    updateNote(path, () => ({ effects: setRun.of({ id, pos: r.pos, state: 'running' }) }));
+    updateNote(path, () => ({ effects: setRun.of({ id, pos: r.pos, state: 'running', since: Date.now() }) }));
     const kid = kernelId(path);
     const cwd = parentDir(kid);
     await startKernel(kid, pythonSetting(), cwd, v.root);
     kernels.set(path, kid);
+    if (cancelled.has(id)) return false; // stopped while Python was starting
     runNote.set(id, path);
     const done = await execCell(kid, id, now.code);
     if (!cancelled.has(id)) await writeOutput(path, id, done);
@@ -195,7 +207,7 @@ const stopping = new Map<string, ReturnType<typeof setTimeout>>();
 /** How long a cell gets to honour KeyboardInterrupt before its kernel is killed. */
 const FORCE_STOP_MS = 2500;
 
-const isRunning = (path: string) => (noteState(path)?.field(runs, false) ?? []).some((r) => r.state === 'running');
+const isRunning = (path: string) => (noteState(path)?.field(runs, false) ?? []).some((r) => r.state !== 'queued');
 
 /** Kill a note's kernel: for a cell stuck in C code or swallowing KeyboardInterrupt. */
 function forceStop(path: string, kid: string) {
@@ -213,9 +225,13 @@ function forceStop(path: string, kid: string) {
  */
 export function interrupt() {
   const path = current.get();
-  const kid = path && kernels.get(path);
-  if (!path || !kid) return;
+  if (!path) return;
   cancelQueued(path);
+  // Show at once that it was heard: the cell may take a while to stop.
+  const running = (noteState(path)?.field(runs, false) ?? []).filter((r) => r.state === 'running');
+  if (running.length) updateNote(path, () => ({ effects: running.map(({ id, pos }) => setRun.of({ id, pos, state: 'stopping' })) }));
+  const kid = kernels.get(path);
+  if (!kid) return running.forEach((r) => cancelled.add(r.id));
   if (stopping.has(kid)) return forceStop(path, kid);
   interruptKernel(kid).catch(() => undefined);
   stopping.set(kid, setTimeout(() => forceStop(path, kid), FORCE_STOP_MS));

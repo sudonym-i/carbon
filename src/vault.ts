@@ -5,7 +5,7 @@
  * Paths handed to and from a vault are relative to `root`, with `/` separators.
  */
 import { invoke } from '@tauri-apps/api/core';
-import { exists, mkdir, readFile, readTextFile, remove, rename, writeFile, writeTextFile } from '@tauri-apps/plugin-fs';
+import { exists, mkdir, readFile, readTextFile, rename, writeFile, writeTextFile } from '@tauri-apps/plugin-fs';
 
 export interface Listing {
   files: string[];
@@ -28,12 +28,15 @@ export interface Vault {
   exists(path: string): Promise<boolean>;
   /** Absolute path of a vault-relative one. */
   abs(path: string): string;
+  /** Move a note to the system trash. */
   remove(path: string): Promise<void>;
   rename(from: string, to: string): Promise<void>;
   mkdir(path: string): Promise<void>;
-  /** Delete a folder and everything in it. */
+  /** Move a folder and everything in it to the system trash. */
   removeDir(path: string): Promise<void>;
 }
+
+const trash = (abs: string) => invoke<void>('trash_path', { path: abs });
 
 /** Same order as `localeCompare`, without setting up a collator per comparison. */
 const byName = new Intl.Collator().compare;
@@ -104,7 +107,7 @@ export class FolderVault implements Vault {
     return exists(this.abs(path));
   }
   remove(path: string) {
-    return remove(this.abs(path));
+    return trash(this.abs(path));
   }
   async rename(from: string, to: string) {
     await this.ensureParent(to);
@@ -115,7 +118,7 @@ export class FolderVault implements Vault {
   }
   removeDir(path: string) {
     if (!path) throw new Error('Refusing to delete the whole folder');
-    return remove(this.abs(path), { recursive: true });
+    return trash(this.abs(path));
   }
 }
 
@@ -163,7 +166,7 @@ export class FileVault implements Vault {
   }
   async remove(path: string) {
     this.check(path);
-    await remove(this.path);
+    await trash(this.path);
   }
   async rename(): Promise<void> {
     throw new Error('Open the folder to rename notes.');

@@ -12,7 +12,7 @@ import { renderBlock, RenderStyle } from '../typst/render';
 import { $, h, icon } from './dom';
 import { closeLookup, type Tab } from './lookup';
 import { view } from './state';
-import { toast } from './ui';
+import { confirmCopied, toast } from './ui';
 
 const mobile = window.matchMedia('(max-width: 720px)');
 
@@ -75,10 +75,10 @@ function insertSymbol(s: Sym) {
   v.focus();
 }
 
-async function copy(textToCopy: string, what = 'Copied to the clipboard') {
+async function copy(btn: EventTarget | null, textToCopy: string, what?: string) {
   try {
     await navigator.clipboard.writeText(textToCopy);
-    toast(what, { kind: 'success', duration: 1800 });
+    confirmCopied(btn as HTMLElement, what);
   } catch {
     toast('The browser blocked clipboard access.', { kind: 'error', title: 'Could not copy' });
   }
@@ -187,7 +187,7 @@ function entryDetail(e: RefEntry): HTMLElement {
       'div',
       { class: 'lk-actions' },
       h('button', { type: 'button', class: 'btn btn-sm btn-primary', onclick: () => insertSnippet(e.example) }, icon(icons.insert), 'Insert'),
-      h('button', { type: 'button', class: 'btn btn-sm', onclick: () => copy(e.example) }, icon(icons.copy), 'Copy'),
+      h('button', { type: 'button', class: 'btn btn-sm', onclick: (ev: MouseEvent) => copy(ev.currentTarget, e.example) }, icon(icons.copy), 'Copy'),
       url ? h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: url, onclick: () => openExternal(url) }, icon(icons.external), e.kind === 'package' ? 'Universe' : 'Docs') : null,
     ),
     e.see?.length
@@ -337,8 +337,8 @@ function showSymbolInfo(s: Sym) {
       h('div', {}, h('code', {}, s.name), s.short ? h('span', {}, ' or ', h('code', {}, s.short)) : null),
       h('div', { class: 'lk-syminfo-sub' }, `#sym.${s.name}`, s.latex ? ` · LaTeX ${s.latex}` : ''),
     ),
-    h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: 'Copy the name', onclick: () => copy(s.name, `Copied “${s.name}”`) }, icon(icons.copy), 'Name'),
-    h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: 'Copy the character', onclick: () => copy(s.char, `Copied “${s.char}”`) }, icon(icons.copy), s.char),
+    h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: 'Copy the name', onclick: (ev: MouseEvent) => copy(ev.currentTarget, s.name, `Copied “${s.name}”`) }, icon(icons.copy), 'Name'),
+    h('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: 'Copy the character', onclick: (ev: MouseEvent) => copy(ev.currentTarget, s.char, `Copied “${s.char}”`) }, icon(icons.copy), s.char),
   );
 }
 

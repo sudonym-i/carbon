@@ -5,6 +5,7 @@
  * template, the folder settings and real page breaks.
  */
 import { save } from '@tauri-apps/plugin-dialog';
+import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { writeFile } from '@tauri-apps/plugin-fs';
 import { catchUpStyle, readRenderStyle, refreshRender } from '../editor/livePreview';
 import { icons } from '../icons';
@@ -12,10 +13,10 @@ import type { OpenDocument, PageSvgs } from '../typst/pages';
 import { documentKey, exportPdf, openPages, renderFirstPage, renderPages, type RenderResult } from '../typst/render';
 import { Template, templateById, templatePreamble, templates } from '../typst/templates';
 import { baseName, FolderVault, parentDir } from '../vault';
-import { $, h, icon } from './dom';
+import { $, animate, fileManager, h, icon, leave } from './dom';
 import { setFocusEditor, setRefreshAssets } from './notes';
 import { current, displayName, reading, saveStatus, signal, store, vault, vaultKey, view } from './state';
-import { toast } from './ui';
+import { dismissDialog, toast } from './ui';
 
 // ---------------------------------------------------------------- templates
 
@@ -173,7 +174,9 @@ async function renderReadingNow() {
   const key = documentKey(src, preamble);
   if (key !== shownKey) {
     body.classList.add('busy');
-    const res = await openPages(src, preamble, wanted());
+    // Nothing on the desk yet: say why, if it takes a moment.
+    const slow = sheets.length ? undefined : setTimeout(() => seq === renderSeq && (pageCount.textContent = 'Rendering…'), 150);
+    const res = await openPages(src, preamble, wanted()).finally(() => clearTimeout(slow));
     if (!('error' in res)) takeDefs(res);
     if (seq !== renderSeq) return; // a newer render superseded this one
     if ('error' in res) showError(res.error);
@@ -345,7 +348,8 @@ const stopThumbs = (grid: Element | null | undefined) => grid && thumbObservers.
 
 function closePicker() {
   stopThumbs(picker?.querySelector('.tpl-grid'));
-  picker?.remove();
+  const el = picker;
+  if (el) leave(el, () => el.remove());
   picker = null;
   templateBtn.setAttribute('aria-expanded', 'false');
 }
@@ -405,7 +409,7 @@ export function toggleReading() {
  * the note's template.
  */
 export function openExportDialog() {
-  if (!current.get() || document.querySelector('.export-dialog')) return;
+  if (!current.get() || document.querySelector('.export-dialog[open]')) return;
   closePicker();
   let chosen = noteTemplate.get();
   const grid = h('div', { class: 'tpl-grid', role: 'listbox', 'aria-label': 'Template' });
@@ -458,7 +462,7 @@ export function openExportDialog() {
   dlg.addEventListener('close', () => {
     const action = dlg.returnValue;
     stopThumbs(grid);
-    dlg.remove();
+    dismissDialog(dlg);
     if (action === 'export' || action === 'preview') setTemplate(chosen);
     if (action === 'export') doExport();
     else if (action === 'preview') showPages();
@@ -484,7 +488,14 @@ async function doExport() {
     const pdf = await exportPdf(view().state.doc.toString(), preambleFor(noteTemplate.get()));
     await writeFile(target, pdf);
     saveStatus.set('');
-    toast(baseName(target), { kind: 'success', title: 'PDF exported' });
+    toast(baseName(target), {
+      kind: 'success',
+      title: 'PDF exported',
+      action: {
+        label: `Show in ${fileManager}`,
+        run: () => void revealItemInDir(target).catch((e) => toast(String((e as Error)?.message ?? e), { kind: 'error', title: 'Could not reveal' })),
+      },
+    });
   } catch (e) {
     saveStatus.set('');
     toast(String((e as Error)?.message ?? e), { kind: 'error', title: 'Could not export PDF' });
@@ -501,6 +512,7 @@ export function initReading() {
   reading.subscribe((on) => {
     $('#editor').classList.toggle('hidden', on);
     host.classList.toggle('hidden', !on);
+    animate(on ? host : $('#editor'), [{ opacity: 0 }, { opacity: 1 }], 140);
     if (on) renderReading();
     else {
       // Hidden pages would stay in the document while the user edits.

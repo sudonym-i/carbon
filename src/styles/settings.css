@@ -6,7 +6,8 @@
   display: none;
   overflow: hidden;
 }
-.dialog.settings-dialog[open] {
+.dialog.settings-dialog[open],
+.dialog.settings-dialog.leaving {
   display: grid;
   grid-template-columns: 232px minmax(0, 1fr);
 }
@@ -145,6 +146,9 @@
 .set-nav-item:hover {
   background: var(--bg-hover);
   color: var(--text);
+}
+.set-nav-item:active {
+  background: var(--bg-selected);
 }
 .set-nav-item.active {
   background: var(--bg-selected);
@@ -458,6 +462,7 @@
 }
 
 .set-seg {
+  position: relative;
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
@@ -468,6 +473,7 @@
   box-shadow: inset 0 0 0 1px var(--border);
 }
 .set-seg button {
+  position: relative;
   height: 26px;
   padding: 0 10px;
   border: none;
@@ -485,11 +491,7 @@
   color: var(--text);
 }
 .set-seg button.on {
-  background: var(--bg-popover);
   color: var(--text);
-  box-shadow:
-    0 1px 2px rgb(0 0 0 / 0.08),
-    0 0 0 1px var(--border);
 }
 .set-code-bar .set-seg {
   flex: none;
@@ -815,7 +817,8 @@
     max-height: none;
     border-radius: 0;
   }
-  .dialog.settings-dialog[open] {
+  .dialog.settings-dialog[open],
+  .dialog.settings-dialog.leaving {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
   }

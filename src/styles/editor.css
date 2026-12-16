@@ -32,6 +32,13 @@
 .cm-cursor {
   border-left: 2px solid var(--accent) !important;
 }
+/* After a click or a jump: see src/editor/glide.ts. */
+.cb-glide .cm-cursor-primary {
+  transition:
+    left var(--dur-cursor) var(--ease-out),
+    top var(--dur-cursor) var(--ease-out),
+    height var(--dur-cursor) var(--ease-out);
+}
 .cm-selectionBackground,
 .cm-focused .cm-selectionBackground,
 .cm-content ::selection {
@@ -449,7 +456,8 @@
   cursor: pointer;
   transition:
     background-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out);
+    color var(--dur-fast) var(--ease-out),
+    scale var(--dur) var(--ease-out);
 }
 .cb-cell-run:hover {
   background: var(--accent-soft);
@@ -470,11 +478,17 @@
   cursor: pointer;
   transition:
     background-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out);
+    color var(--dur-fast) var(--ease-out),
+    scale var(--dur) var(--ease-out);
 }
 .cb-run-all:hover {
   background: var(--accent-soft);
   color: var(--accent-text);
+}
+.cb-cell-run:active,
+.cb-run-all:active {
+  scale: var(--press);
+  transition-duration: 0s;
 }
 .cb-run-all svg {
   width: 11px;
@@ -488,12 +502,19 @@
   fill: currentColor;
 }
 .cb-cell-running .cb-cell-run,
+.cb-cell-stopping .cb-cell-run,
 .cb-cell-queued .cb-cell-run {
   color: var(--accent-text);
   border-color: var(--accent);
 }
 .cb-cell-running .cb-cell-info {
   color: var(--accent-text);
+}
+.cb-cell-running .cb-cell-run svg {
+  animation: pulse 1.6s ease-in-out infinite;
+}
+.cb-cell-stopping .cb-cell-run {
+  opacity: 0.6;
 }
 .cb-cell-info {
   font-variant-numeric: tabular-nums;

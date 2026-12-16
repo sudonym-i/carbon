@@ -108,6 +108,8 @@ export const files = signal<string[]>([]);
 /** Subfolders of the open folder (`a`, `a/b`), including ones without notes. */
 export const folders = signal<string[]>([]);
 export const current = signal<string | null>(null);
+/** The note being read from disk, about to become `current`; null the rest of the time. */
+export const opening = signal<string | null>(null);
 /** Open tabs; `path` is null for an empty "New tab". */
 export interface Tab {
   id: number;
@@ -123,6 +125,7 @@ export const reading = signal(false);
 export const editorState = signal<EditorState | null>(null);
 /** Transient message in the status bar ("Saving…", "Saved", …). */
 export const saveStatus = signal('');
+export const SAVING = 'Saving…';
 export const typstStatus = signal<TypstStatus>('loading');
 
 let theView: EditorView | null = null;

@@ -28,6 +28,10 @@ export interface FakeTauri {
   openedPaths: string[];
   /** URLs / paths sent to the opener plugin. */
   opened: { cmd: string; args: unknown }[];
+  /** Paths moved to the system trash. */
+  trashed: string[];
+  /** Make moving to the trash fail, as on a drive without one. */
+  trashFails: boolean;
   windowTitle: string;
   windowTheme: string | null;
   /** Every command the app invoked, in order. */
@@ -61,6 +65,8 @@ export function createFakeTauri(win: any): FakeTauri {
     dialog: { open: [], save: [], asked: [] },
     openedPaths: [],
     opened: [],
+    trashed: [],
+    trashFails: false,
     windowTitle: '',
     windowTheme: null,
     calls: [],
@@ -152,6 +158,11 @@ export function createFakeTauri(win: any): FakeTauri {
       case 'open_folder':
         if (!fake.fs.isDir(args.path)) throw new Error(`Not a folder: ${args.path}`);
         fake.opened.push({ cmd, args });
+        return null;
+      case 'trash_path':
+        if (fake.trashFails) throw new Error('Could not move it to the trash: no trash here');
+        fs.remove(args.path, true);
+        fake.trashed.push(args.path);
         return null;
       case 'launch_milestones':
         return null;

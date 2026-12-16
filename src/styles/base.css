@@ -77,7 +77,8 @@ kbd {
   color: var(--text-faint);
   transition:
     background-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out);
+    color var(--dur-fast) var(--ease-out),
+    scale var(--dur) var(--ease-out);
 }
 .icon-btn:hover {
   background: var(--bg-hover);
@@ -114,7 +115,8 @@ kbd {
   color: var(--text-muted);
   transition:
     background-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out);
+    color var(--dur-fast) var(--ease-out),
+    scale var(--dur) var(--ease-out);
 }
 .text-btn svg {
   color: var(--text-faint);
@@ -134,7 +136,8 @@ kbd {
   font-weight: 500;
   transition:
     background-color var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out);
+    border-color var(--dur-fast) var(--ease-out),
+    scale var(--dur) var(--ease-out);
 }
 .btn:hover {
   background: var(--bg-hover);
@@ -158,6 +161,27 @@ kbd {
 .btn-danger:hover {
   background: color-mix(in srgb, var(--danger-fill) 88%, black);
   border-color: transparent;
+}
+
+/* Pressing: the change is there at once, and eases back on release. */
+.btn:active,
+.text-btn:active,
+.icon-btn:active {
+  scale: var(--press);
+  transition-duration: 0s;
+}
+.icon-btn:active {
+  scale: var(--press-icon);
+}
+.btn:active,
+.text-btn:active {
+  background: var(--bg-selected);
+}
+.btn-primary:active {
+  background: color-mix(in srgb, var(--text) 75%, var(--bg-app));
+}
+.btn-danger:active {
+  background: color-mix(in srgb, var(--danger-fill) 78%, black);
 }
 
 .ic {

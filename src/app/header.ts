@@ -1,7 +1,7 @@
 /** Per-note controls (reading view, export, empty-tab state) and status bar. */
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { $ } from './dom';
-import { current, debounce, displayName, editorState, reading, saveStatus, typstStatus, vault } from './state';
+import { current, debounce, displayName, editorState, reading, SAVING, saveStatus, typstStatus, vault } from './state';
 import { icons } from '../icons';
 
 export function initHeader() {
@@ -36,7 +36,16 @@ export function initHeader() {
 export function initStatusBar() {
   const save = $('#status-save');
   let fade: number | undefined;
+  // Saves are quick, so "Saving…" after every few letters would only flicker:
+  // it shows when one is late.
+  const late = debounce(() => {
+    clearTimeout(fade);
+    save.textContent = saveStatus.get();
+    save.classList.remove('faded');
+  }, 1000);
   saveStatus.subscribe((msg) => {
+    if (msg === SAVING) return late();
+    late.cancel();
     clearTimeout(fade);
     save.textContent = msg;
     save.classList.remove('faded');
@@ -56,6 +65,7 @@ export function initStatusBar() {
     words.title = `${text.length.toLocaleString()} characters`;
   }, 150, 1000);
   editorState.subscribe((state) => {
+    if (saveStatus.get() === SAVING) late(); // saving waits for a pause in typing
     if (!state) {
       count.cancel();
       counted = null;

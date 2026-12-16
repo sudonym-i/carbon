@@ -1,5 +1,5 @@
 /** A small context menu: shown at a point, closed by a choice, Esc or a click outside. */
-import { h, icon } from './dom';
+import { h, icon, leave } from './dom';
 
 export interface MenuItem {
   label: string;
@@ -21,6 +21,7 @@ export function closeMenu() {
  */
 export function contextMenu(x: number, y: number, items: (MenuItem | null)[], fromKeyboard = false) {
   closeMenu();
+  document.querySelectorAll('.menu.leaving').forEach((m) => m.remove()); // one at a time
   const restore = document.activeElement as HTMLElement | null;
   const buttons: HTMLButtonElement[] = [];
   const menu = h(
@@ -65,7 +66,7 @@ export function contextMenu(x: number, y: number, items: (MenuItem | null)[], fr
   function done(refocus: boolean) {
     if (close !== thisClose) return;
     close = null;
-    menu.remove();
+    leave(menu, () => menu.remove());
     document.removeEventListener('mousedown', onDown, true);
     document.removeEventListener('keydown', onKey, true);
     window.removeEventListener('blur', onBlur);
@@ -77,9 +78,12 @@ export function contextMenu(x: number, y: number, items: (MenuItem | null)[], fr
 
   document.body.append(menu);
   // Keep the whole menu on screen.
-  const r = menu.getBoundingClientRect();
-  menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - r.width - 4))}px`;
-  menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - r.height - 4))}px`;
+  const { offsetWidth: w, offsetHeight: ht } = menu; // unlike its rect, not scaled by the animation
+  const left = Math.max(4, Math.min(x, window.innerWidth - w - 4));
+  const top = Math.max(4, Math.min(y, window.innerHeight - ht - 4));
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+  menu.style.transformOrigin = `${x - left}px ${y - top}px`; // grows from the pointer
   document.addEventListener('mousedown', onDown, true);
   document.addEventListener('keydown', onKey, true);
   window.addEventListener('blur', onBlur);

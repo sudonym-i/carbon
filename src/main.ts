@@ -26,6 +26,7 @@ import { initShortcuts } from './app/shortcuts';
 import { initSidebar } from './app/sidebar';
 import { initTabs } from './app/tabs';
 import { setView, typstStatus } from './app/state';
+import { initSpellcheck } from './app/spellcheck';
 import { initStart } from './app/start';
 import { initTheme } from './app/theme';
 import { initVaults } from './app/vaults';
@@ -36,6 +37,7 @@ warmUp();
 const view = new EditorView({ parent: $('#editor') });
 setView(view);
 
+initSpellcheck();
 initReading();
 initTheme();
 initSidebar();

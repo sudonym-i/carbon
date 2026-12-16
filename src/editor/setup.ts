@@ -5,7 +5,9 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { search, searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { inlineMathPreview, livePreview, linkClick } from './livePreview';
+import { cursorGlide } from './glide';
 import { mathEditing } from './math';
+import { spellcheck } from './spellcheck';
 import { runAllCommand, runCellCommand, runs } from '../python/status';
 
 /** Wrap the selection in a marker (`*bold*`), or unwrap it if already wrapped. */
@@ -63,6 +65,8 @@ export function editorExtensions(onChange: (state: EditorState, docChanged: bool
   return [
     history(),
     drawSelection(),
+    cursorGlide,
+    spellcheck,
     dropCursor(),
     highlightSpecialChars(),
     mathEditing,

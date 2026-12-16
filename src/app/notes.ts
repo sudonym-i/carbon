@@ -4,11 +4,12 @@ import { Channel, invoke, Resource } from '@tauri-apps/api/core';
 import type { WatchEvent } from '@tauri-apps/plugin-fs';
 import { inCurrentStyle, measureStyle } from '../editor/livePreview';
 import { editorExtensions } from '../editor/setup';
+import { trashName } from './dom';
 import { imagePaste } from './images';
 import { milestonePainted } from './launch';
 import { invalidateAsset, setAssetLoader, setNoteDir } from '../typst/render';
 import { FileVault, inOrder, Listing, Vault } from '../vault';
-import { activeTab, batch, current, dirOf, displayName, editorState, files, folders, requireVault, saveStatus, store, Tab, tabs, vault, vaultKey, view } from './state';
+import { activeTab, batch, current, dirOf, displayName, editorState, files, folders, opening, requireVault, SAVING, saveStatus, store, Tab, tabs, vault, vaultKey, view } from './state';
 import { confirmDialog, toast } from './ui';
 
 const states = new Map<string, EditorState>(); // keeps undo history & cursor per note
@@ -30,7 +31,7 @@ function onEditorChange(state: EditorState, docChanged: boolean) {
   editorState.set(state);
   if (applyingExternal) return; // the change came from disk; nothing to save
   pendingSave = { path, state };
-  saveStatus.set('Saving…');
+  saveStatus.set(SAVING);
   clearTimeout(saveTimer);
   saveTimer = window.setTimeout(flushSave, 400);
 }
@@ -143,21 +144,42 @@ function saveTabs() {
 /** The note the launch already read. Only for the first thing shown: it can be out of date later. */
 let preread: { path: string; text: string } | null = null;
 
-/** Show a note (or nothing, for an empty tab) in the editor. */
-async function show(path: string | null) {
+let showSeq = 0;
+
+/**
+ * Show a note (or nothing, for an empty tab) in the editor. False when another
+ * one was asked for meanwhile: the last one asked for wins, whichever file is
+ * read first.
+ */
+async function show(path: string | null): Promise<boolean> {
+  const seq = ++showSeq;
+  opening.set(path);
+  try {
+    return await showNow(path, () => seq !== showSeq);
+  } catch (e) {
+    if (seq === showSeq) throw e;
+    return false;
+  } finally {
+    if (seq === showSeq) opening.set(null);
+  }
+}
+
+async function showNow(path: string | null, superseded: () => boolean): Promise<boolean> {
   if (pendingSave) await flushSave();
+  if (superseded()) return false;
   saveStatus.set('');
   const ready = preread;
   preread = null;
   if (path === null) {
     current.set(null);
     editorState.set(null);
-    return;
+    return true;
   }
   let state = states.get(path);
   let text: string | undefined;
   if (!state) {
     text = ready?.path === path ? ready.text : await requireVault().read(path);
+    if (superseded()) return false;
     known.set(path, text);
   }
   measureStyle(view());
@@ -170,6 +192,19 @@ async function show(path: string | null) {
   current.set(path);
   editorState.set(state);
   milestonePainted('note');
+  return true;
+}
+
+/** A note could not be shown: say so, and put the tabs back to what the editor still shows. */
+function couldNotShow(path: string, e: unknown) {
+  toast(String((e as Error)?.message ?? e), { kind: 'error', title: `Could not open “${displayName(path)}”` });
+  const still = current.get();
+  const failed = tabs.get().find((t) => t.path === path);
+  if (!failed || still === path) return;
+  const back = still === null ? undefined : tabs.get().find((t) => t.path === still);
+  if (back) activeTab.set(back.id);
+  else tabs.set(tabs.get().map((t) => (t === failed ? { ...t, path: still } : t)));
+  saveTabs();
 }
 
 /** Open a note in the active tab, or switch to the tab that already shows it. */
@@ -184,12 +219,10 @@ export async function openNote(path: string) {
   } else tabs.set(list.map((t) => (t.id === activeTab.get() ? { ...t, path } : t)));
   saveTabs();
   try {
-    await show(path);
+    if (await show(path)) focusEditor();
   } catch (e) {
-    toast(String((e as Error).message ?? e), { kind: 'error', title: `Could not open “${displayName(path)}”` });
-    return;
+    couldNotShow(path, e);
   }
-  focusEditor();
 }
 
 export async function activateTab(id: number) {
@@ -197,8 +230,11 @@ export async function activateTab(id: number) {
   if (!tab) return;
   activeTab.set(id);
   saveTabs();
-  await show(tab.path);
-  if (tab.path) focusEditor();
+  try {
+    if ((await show(tab.path)) && tab.path) focusEditor();
+  } catch (e) {
+    couldNotShow(tab.path!, e);
+  }
 }
 
 /** Open an empty tab next to the active one. */
@@ -295,8 +331,9 @@ export async function renameCurrent(name: string): Promise<string> {
   const v = requireVault();
   pendingSave = null;
   clearTimeout(saveTimer);
+  const before = view().state;
   try {
-    await write(from, view().state.doc.toString());
+    await write(from, before.doc.toString());
     await v.rename(from, to);
   } catch (e) {
     toast(String((e as Error).message ?? e), { kind: 'error', title: 'Could not rename' });
@@ -304,9 +341,11 @@ export async function renameCurrent(name: string): Promise<string> {
   }
   known.set(to, known.get(from) ?? '');
   known.delete(from);
-  states.set(to, view().state);
+  // Another note may have been opened meanwhile: that one stays.
+  const showing = current.get() === from;
+  states.set(to, showing ? view().state : (states.get(from) ?? before));
   states.delete(from);
-  store.set(vaultKey('last'), to);
+  if (showing) store.set(vaultKey('last'), to);
   // Keep the note's template choice (read when `current` changes below).
   const tpl = store.get(vaultKey(`template:${from}`));
   if (tpl) {
@@ -315,7 +354,7 @@ export async function renameCurrent(name: string): Promise<string> {
   }
   tabs.set(tabs.get().map((t) => (t.path === from ? { ...t, path: to } : t)));
   saveTabs();
-  current.set(to);
+  if (showing) current.set(to);
   await refreshFiles();
   return name;
 }
@@ -461,15 +500,13 @@ export async function deleteNote(path: string) {
   if (!vault.get() || needsFolder('delete notes')) return;
   const ok = await confirmDialog({
     title: `Delete “${displayName(path)}”?`,
-    body: 'This note will be deleted from the folder on disk. This cannot be undone.',
+    body: `This note will be moved to the ${trashName}.`,
     confirmLabel: 'Delete note',
     danger: true,
   });
   if (!ok) return focusEditor();
-  if (pendingSave?.path === path) {
-    pendingSave = null;
-    clearTimeout(saveTimer);
-  }
+  // The last keystrokes go along: the note can come back from the trash.
+  if (pendingSave?.path === path) await flushSave();
   try {
     await requireVault().remove(path);
   } catch (e) {
@@ -495,16 +532,13 @@ export async function deleteFolder(dir: string) {
     title: `Delete “${name}”?`,
     body:
       (notes.length ? `This folder and the ${notes.length === 1 ? 'note' : `${notes.length} notes`} in it` : 'This folder and everything in it') +
-      ' will be deleted from disk. This cannot be undone.',
+      ` will be moved to the ${trashName}.`,
     confirmLabel: 'Delete folder',
     danger: true,
   });
   if (!ok) return focusEditor();
-  // Don't let a pending autosave recreate a note inside the folder.
-  if (pendingSave?.path.startsWith(prefix)) {
-    pendingSave = null;
-    clearTimeout(saveTimer);
-  }
+  // Save now: later, it would recreate a note inside the folder.
+  if (pendingSave?.path.startsWith(prefix)) await flushSave();
   try {
     await requireVault().removeDir(dir);
   } catch (e) {
@@ -664,6 +698,8 @@ export interface Preread {
 /** Switch to another folder or file (or to none, which shows the start screen). */
 export async function loadVault(v: Vault | null, ready?: Preread) {
   if (pendingSave) await flushSave();
+  showSeq++; // a note of the old folder still being read no longer gets shown
+  opening.set(null);
   unwatch?.();
   unwatch = null;
   states.clear();
