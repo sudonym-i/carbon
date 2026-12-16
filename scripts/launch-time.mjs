@@ -75,7 +75,7 @@ async function launch(i) {
       await sleep(i ? 20 : 6000);
       const at = JSON.parse(readFileSync(log, 'utf8'));
       if (i && i <= MEMORY_RUNS) {
-        await sleep(3000);
+        await sleep(5000);
         at.memory = footprint([...pids(bin), ...pids(WEBKIT).filter((p) => !before.has(p))]);
       }
       return at;
