@@ -215,6 +215,7 @@ including the offline reference, is about 210 KB gzipped.
 | `src-tauri/src/` | Tauri shell: plugins, file-open handling, Python kernel processes |
 | `src-tauri/kernel/carbon_kernel.py` | Python side of the cell kernel (JSON lines over stdio) |
 | `scripts/check-typst.mjs` | The `pnpm check:typst` script |
+| `scripts/app-assets.mjs` | Packs the Typst compiler for a release build (run by `pnpm app:build`) |
 | `tests/`, `e2e/` | Unit, integration, Typst and performance tests; Playwright E2E tests |
 | `tests/support/fakeTauri/` | Fake Tauri backend used by integration and E2E tests |
 | `perf/budgets.json` | Performance budgets checked by `pnpm perf` |
