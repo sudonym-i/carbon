@@ -32,6 +32,8 @@
 @media (min-width: 1100px) {
   .app.lookup-open {
     padding-right: calc(var(--lookup-w) + 2 * var(--frame));
+    /* Opening only: the document makes room while the drawer fades in, rather than baring the backdrop. */
+    transition: padding-right var(--dur) var(--ease-out);
   }
 }
 @media (max-width: 1099px) {
@@ -63,8 +65,10 @@
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: var(--text-sm);
-  font-weight: 500;
+  font-family: var(--font-title);
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1;
   color: var(--text);
 }
 .lk-title svg {
@@ -125,7 +129,8 @@
 .lk-group {
   padding: 12px 8px 4px;
   font-size: var(--text-xs);
-  font-weight: 500;
+  font-weight: 600;
+  text-transform: uppercase;
   color: var(--text-faint);
 }
 .lk-item {

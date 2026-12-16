@@ -277,19 +277,26 @@ async function fillSheets() {
  * SVG markup, or null when the note does not compile with that template.
  */
 const thumbs = new Map<string, Promise<string | null>>();
+/** The ones that are ready, to show without a frame of placeholder. */
+const readyThumbs = new Map<string, string | null>();
 let thumbsFor = '';
 /** Thumbnails compile one at a time, so editor equations can go in between. */
 let thumbQueue: Promise<unknown> = Promise.resolve();
 
 const svgOf = (res: RenderResult) => ('svg' in res ? res.svg : null);
 
+/** Forget the thumbnails when they are of another text. */
+function checkThumbs(src: string) {
+  const base = `${current.get()}|${documentKey(src, '')}`;
+  if (base === thumbsFor) return;
+  thumbs.clear();
+  readyThumbs.clear();
+  thumbsFor = base;
+}
+
 function thumbnail(t: Template): Promise<string | null> {
   const src = view().state.doc.toString();
-  const base = `${current.get()}|${documentKey(src, '')}`;
-  if (base !== thumbsFor) {
-    thumbs.clear();
-    thumbsFor = base;
-  }
+  checkThumbs(src);
   let p = thumbs.get(t.id);
   if (p) return p;
   const preamble = preambleFor(t);
@@ -297,13 +304,20 @@ function thumbnail(t: Template): Promise<string | null> {
   p = thumbQueue.then(() => previewDone).then(() => renderFirstPage(src, preamble)).then(svgOf, () => null);
   thumbQueue = p;
   thumbs.set(t.id, p);
+  void p.then((markup) => thumbs.get(t.id) === p && readyThumbs.set(t.id, markup));
   return p;
 }
 
 /** Cards whose thumbnail is rendered once they scroll into view (one observer per grid). */
 const thumbObservers = new WeakMap<HTMLElement, IntersectionObserver>();
 
+function showThumb(thumb: HTMLElement, markup: string | null) {
+  thumb.classList.remove('loading');
+  thumb.append(markup ? (parseSvg(markup) as unknown as Node) : h('span', { class: 'tpl-thumb-error' }, 'Does not compile'));
+}
+
 function lazyThumbs(grid: HTMLElement) {
+  checkThumbs(view().state.doc.toString());
   const load = new Map<Element, () => void>();
   const observer = new IntersectionObserver(
     (entries) => {
@@ -320,14 +334,9 @@ function lazyThumbs(grid: HTMLElement) {
   grid.querySelectorAll<HTMLElement>('.tpl-card').forEach((card) => {
     const thumb = card.querySelector<HTMLElement>('.tpl-thumb')!;
     const t = templateById(card.dataset.id!);
-    load.set(card, () =>
-      thumbnail(t).then((markup) => {
-        thumb.classList.remove('loading');
-        const svg = markup ? parseSvg(markup) : null;
-        if (svg) thumb.append(svg as unknown as Node);
-        else thumb.append(h('span', { class: 'tpl-thumb-error' }, 'Does not compile'));
-      }),
-    );
+    const ready = readyThumbs.get(t.id);
+    if (ready !== undefined) return showThumb(thumb, ready);
+    load.set(card, () => thumbnail(t).then((markup) => showThumb(thumb, markup)));
     observer.observe(card);
   });
 }

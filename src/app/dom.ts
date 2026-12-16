@@ -23,3 +23,12 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
 
 /** An icon wrapped in a span, for composing into other elements. */
 export const icon = (svg: string, cls = 'ic') => h('span', { class: cls, html: svg, 'aria-hidden': 'true' });
+
+/** Make a change that shows at once, skipping the CSS transitions it would start. */
+export function withoutTransitions(change: () => void) {
+  const root = document.documentElement;
+  root.classList.add('no-transitions');
+  change();
+  void root.offsetWidth; // apply the new styles while transitions are off
+  root.classList.remove('no-transitions');
+}

@@ -6,3 +6,5 @@
 @font-face { font-family: 'CMU Typewriter Text'; font-style: normal; font-weight: 100 599; font-display: swap; src: url('../fonts/cmu-typewriter-text-500-roman.woff2') format('woff2'); }
 @font-face { font-family: 'CMU Typewriter Text'; font-style: italic; font-weight: 100 599; font-display: swap; src: url('../fonts/cmu-typewriter-text-500-italic.woff2') format('woff2'); }
 @font-face { font-family: 'CMU Typewriter Text'; font-style: normal; font-weight: 600 900; font-display: swap; src: url('../fonts/cmu-typewriter-text-700-roman.woff2') format('woff2'); }
+/* Saint, extended with lowercase and punctuation — the product page's title face. */
+@font-face { font-family: 'Saint'; font-display: swap; src: url('../fonts/saint.woff2') format('woff2'); }

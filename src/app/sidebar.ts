@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { outline } from '../editor/livePreview';
 import { icons } from '../icons';
-import { $, h, icon } from './dom';
+import { $, h, icon, withoutTransitions } from './dom';
 import { contextMenu, type MenuItem } from './menu';
 import { createFolder, createNoteIn, deleteFolder, deleteNote, moveItem, openNote } from './notes';
 import { current, debounce, dirOf, displayName, editorState, files, folders, reading, store, vault, vaultKey, view } from './state';
@@ -495,7 +495,8 @@ export function initSidebar() {
     else if (outlineVisible()) scheduleOutline();
   });
   mobile.addEventListener('change', () => {
-    $('#app').classList.remove('sidebar-open');
+    // The sidebar turns into a drawer (or back) in place, without sliding over the document.
+    withoutTransitions(() => $('#app').classList.remove('sidebar-open'));
     refreshOutline();
   });
   // Escape dismisses the overlay sidebar (after menus, renames, etc. have had their turn).
