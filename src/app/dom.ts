@@ -21,8 +21,16 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
   return el;
 }
 
+/** Icons already parsed: copying one is much cheaper, and a big folder shows thousands. */
+const parsedIcons = new Map<string, HTMLSpanElement>();
+
 /** An icon wrapped in a span, for composing into other elements. */
-export const icon = (svg: string, cls = 'ic') => h('span', { class: cls, html: svg, 'aria-hidden': 'true' });
+export function icon(svg: string, cls = 'ic'): HTMLSpanElement {
+  const key = `${cls}|${svg}`;
+  let made = parsedIcons.get(key);
+  if (!made) parsedIcons.set(key, (made = h('span', { class: cls, html: svg, 'aria-hidden': 'true' })));
+  return made.cloneNode(true) as HTMLSpanElement;
+}
 
 /** Make a change that shows at once, skipping the CSS transitions it would start. */
 export function withoutTransitions(change: () => void) {

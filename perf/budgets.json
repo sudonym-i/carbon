@@ -141,7 +141,7 @@
       "median": 1400
     },
     "open 2000-note folder": {
-      "median": 1000
+      "median": 700
     },
     "page preview after edit": {
       "p95": 250
@@ -180,7 +180,7 @@
       "median": 1300
     },
     "open 2000-note folder": {
-      "median": 2300
+      "median": 1600
     },
     "page preview after edit": {
       "p95": 230
@@ -210,6 +210,20 @@
     },
     "js gzip": {
       "median": 300
+    }
+  },
+  "app": {
+    "app size": {
+      "median": 18
+    },
+    "app size zipped": {
+      "median": 15.5
+    },
+    "memory after launch": {
+      "median": 340
+    },
+    "launch to note": {
+      "median": 460
     }
   }
 }

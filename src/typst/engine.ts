@@ -72,9 +72,20 @@ function lazyFonts() {
   return { key: 'access-model', forRoles: ['compiler'], provides: [load] } as unknown as ReturnType<typeof TypstSnippet.disableDefaultFontAssets>;
 }
 
+/**
+ * In the app, the compiler comes from the native side, which has it unpacked by
+ * now (src-tauri/src/compiler.rs). It is not among the app's own files there.
+ */
+function compilerUrl(): string {
+  const page = globalThis.location?.href ?? '';
+  if (page.startsWith('tauri://localhost/')) return 'compiler://localhost/';
+  if (/^https?:\/\/tauri\.localhost\//.test(page)) return 'http://compiler.localhost/'; // Windows
+  return compilerWasm;
+}
+
 // $typst is a process-wide singleton; on hot reload it is already set up.
 try {
-  $typst.setCompilerInitOptions({ getModule: () => compilerWasm });
+  $typst.setCompilerInitOptions({ getModule: compilerUrl });
   $typst.setRendererInitOptions({ getModule: () => rendererWasm });
   $typst.use(TypstSnippet.disableDefaultFontAssets(), lazyFonts(), ...packageProviders());
 } catch {

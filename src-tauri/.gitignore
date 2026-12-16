@@ -1,3 +1,5 @@
 # Cargo build output and Tauri-generated schemas
 /target/
 /gen/schemas
+# The packed Typst compiler (scripts/app-assets.mjs)
+/compiler/

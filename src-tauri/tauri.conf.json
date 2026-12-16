@@ -4,10 +4,11 @@
   "version": "0.1.0",
   "identifier": "dev.carbon.app",
   "build": {
-    "frontendDist": "../dist",
+    "frontendDist": "../dist-app",
     "devUrl": "http://localhost:5173",
     "beforeDevCommand": "pnpm dev",
-    "beforeBuildCommand": "pnpm build"
+    "beforeBuildCommand": "pnpm build && node scripts/app-assets.mjs",
+    "removeUnusedCommands": true
   },
   "app": {
     "macOSPrivateApi": true,
@@ -43,7 +44,7 @@
         "style-src": "'self' 'unsafe-inline'",
         "img-src": "'self' data: blob:",
         "font-src": "'self' data:",
-        "connect-src": "'self' ipc: http://ipc.localhost https://packages.typst.org"
+        "connect-src": "'self' ipc: http://ipc.localhost compiler: http://compiler.localhost https://packages.typst.org"
       },
       "devCsp": {
         "default-src": "'self'",
@@ -51,7 +52,7 @@
         "style-src": "'self' 'unsafe-inline'",
         "img-src": "'self' data: blob:",
         "font-src": "'self' data:",
-        "connect-src": "'self' ipc: http://ipc.localhost ws://localhost:5173 https://packages.typst.org"
+        "connect-src": "'self' ipc: http://ipc.localhost compiler: http://compiler.localhost ws://localhost:5173 https://packages.typst.org"
       }
     }
   },

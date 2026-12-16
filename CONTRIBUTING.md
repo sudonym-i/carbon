@@ -71,7 +71,7 @@ behavior around the cursor is easy to break in ways a type check won't catch.
 | `pnpm test:py` | The Python kernel's JSON-lines protocol | Python 3 (matplotlib optional) |
 | `pnpm test:coverage` | Unit + integration with a coverage report in `coverage/` | — |
 | `pnpm perf` | Timings and sizes in `perf/results/`, checked against `perf/budgets.json` | Playwright Chromium and WebKit |
-| `pnpm perf:app` | Launch times of the real release app (macOS), built as a separate "Carbon Perf" | Rust |
+| `pnpm perf:app` | Launch times, size and memory of the real release app (macOS), built as a separate "Carbon Perf" | Rust |
 | `pnpm test:all` | Everything above except perf | All of the above |
 
 **No Tauri in tests.** Integration and E2E tests run the real frontend against
