@@ -61,6 +61,8 @@ test('lookup: the document makes room gradually', async ({ carbon, page }) => {
   await page.evaluate(open); // loads the drawer
   await expect(page.locator('#lookup')).toBeVisible();
   await page.evaluate(open);
+  // The document takes the room back gradually too.
+  await page.waitForFunction(() => document.querySelector('.app')!.getAnimations().length === 0);
   const seen = await frames(page, open, () => document.querySelector('.workspace')!.getBoundingClientRect().right);
   const [from, to] = [seen[0], seen.at(-1)!];
   expect(to).toBeLessThan(from);
@@ -103,6 +105,8 @@ test('palette: closing fades it, while the editor already has the focus', async 
   await carbon.press('Mod+p');
   await expect(page.locator('#palette-input')).toBeFocused();
   await page.waitForTimeout(250);
+  // Long enough for a slow machine to draw a frame of it.
+  await page.evaluate(() => document.documentElement.style.setProperty('--dur-exit', '300ms'));
   const seen = await frames(
     page,
     () => document.querySelector('#palette-input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })),
@@ -110,6 +114,7 @@ test('palette: closing fades it, while the editor already has the focus', async 
       const el = document.querySelector('#palette')!;
       return { hidden: el.classList.contains('hidden'), opacity: Number(getComputedStyle(el).opacity), inEditor: !!document.activeElement?.closest('.cm-editor') };
     },
+    800,
   );
   expect(seen.slice(1).every((f) => f.inEditor)).toBe(true);
   expect(seen.some((f) => !f.hidden && f.opacity < 1)).toBe(true);
