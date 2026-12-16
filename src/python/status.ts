@@ -11,13 +11,16 @@ export interface RunInfo {
   id: string;
   /** Start of the cell, mapped through edits made while it runs. */
   pos: number;
-  state: 'queued' | 'running';
+  /** `stopping`: asked to stop, and not done yet. */
+  state: 'queued' | 'running' | 'stopping';
+  /** When it started running (epoch ms). */
+  since: number | null;
   stream: string;
   /** Set while the cell waits in `input()`. */
   prompt: { text: string; password: boolean } | null;
 }
 
-export const setRun = StateEffect.define<{ id: string; pos: number; state: RunInfo['state'] }>({
+export const setRun = StateEffect.define<{ id: string; pos: number; state: RunInfo['state']; since?: number }>({
   map: (v, ch) => ({ ...v, pos: ch.mapPos(v.pos, 1) }),
 });
 export const appendStream = StateEffect.define<{ id: string; text: string }>();
@@ -34,7 +37,7 @@ export const runs = StateField.define<RunInfo[]>({
     for (const e of tr.effects) {
       if (e.is(setRun)) {
         const prev = list.find((r) => r.id === e.value.id);
-        list = prev ? list.map((r) => (r.id === e.value.id ? { ...r, ...e.value } : r)) : [...list, { ...e.value, stream: '', prompt: null }];
+        list = prev ? list.map((r) => (r.id === e.value.id ? { ...r, ...e.value } : r)) : [...list, { since: null, ...e.value, stream: '', prompt: null }];
       } else if (e.is(appendStream)) {
         list = list.map((r) => (r.id === e.value.id ? { ...r, stream: (r.stream + e.value.text).slice(-MAX_STREAM) } : r));
       } else if (e.is(setPrompt)) {

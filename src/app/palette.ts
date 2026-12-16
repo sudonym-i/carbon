@@ -1,7 +1,7 @@
 /** Quick switcher (⌘O) and command palette (⌘P). */
 import { icons } from '../icons';
 import { baseName, vaultRef } from '../vault';
-import { $, h, icon } from './dom';
+import { $, h, icon, leave, stay } from './dom';
 import { insertImage } from './images';
 import { openLookup } from './lookup';
 import { closeTab, createNote, deleteCurrent, focusEditor, newNote, newTab, openNote, startRename } from './notes';
@@ -9,11 +9,13 @@ import { openExportDialog, openTemplatePicker, toggleReading } from './reading';
 import { openSettings } from './settings';
 import { showTab, toggleSidebar } from './sidebar';
 import { displayName, files, reading, vault, view } from './state';
+import { toggleSpellcheck } from './spellcheck';
 import { resetZoom, zoomIn, zoomOut } from './textSize';
 import { toggleTheme } from './theme';
 import { toast } from './ui';
 import { clearOutputs, interrupt, restartKernel } from '../python/run';
 import { runAllCommand, runCellCommand } from '../python/status';
+import { fuzzy, rank } from './fuzzy';
 import { closeVault, openFile, openFolder, openRecent, recent, revealInFinder } from './vaults';
 
 type Item = { label: string; icon: string; group?: string; hint?: string; keys?: string; create?: boolean; run: () => void };
@@ -38,6 +40,7 @@ const staticCommands: Item[] = [
   { group: 'View', label: 'Close tab', icon: icons.x, run: () => closeTab() },
   { group: 'View', label: 'Toggle preview (as exported to PDF)', icon: icons.book, keys: '⌘E', run: toggleReading },
   { group: 'View', label: 'Toggle light / dark theme', icon: icons.contrast, run: toggleTheme },
+  { group: 'View', label: 'Toggle spellcheck', icon: icons.check, run: toggleSpellcheck },
   { group: 'View', label: 'Toggle sidebar', icon: icons.sidebar, keys: '⌘S', run: toggleSidebar },
   { group: 'View', label: 'Show outline', icon: icons.outline, run: () => showTab('outline') },
   { group: 'View', label: 'Zoom in', icon: icons.plus, keys: '⌘+', run: zoomIn },
@@ -59,17 +62,9 @@ function commands(): Item[] {
   return [...staticCommands, ...recents];
 }
 
-/** Subsequence match; returns the matched character indices, or null. */
-function fuzzy(q: string, s: string): number[] | null {
-  q = q.toLowerCase();
-  s = s.toLowerCase();
-  const hits: number[] = [];
-  for (let i = 0, j = 0; i < s.length && j < q.length; i++) if (s[i] === q[j]) hits.push(i), j++;
-  return hits.length === q.length ? hits : null;
-}
 
 function highlight(label: string, q: string): (string | HTMLElement)[] {
-  const hits = q ? fuzzy(q, label) : null;
+  const hits = q ? fuzzy(q, label)?.hits : null;
   if (!hits) return [label];
   const set = new Set(hits);
   const out: (string | HTMLElement)[] = [];
@@ -90,6 +85,9 @@ function highlight(label: string, q: string): (string | HTMLElement)[] {
   return out;
 }
 
+/** Nobody reads further than this: they type another letter instead. */
+const MAX_ROWS = 100;
+
 let mode: 'files' | 'commands' = 'files';
 let items: Item[] = [];
 let index = 0;
@@ -97,10 +95,9 @@ let index = 0;
 const input = () => $<HTMLInputElement>('#palette-input');
 
 function source(q: string): Item[] {
-  if (mode === 'commands') return commands().filter((c) => fuzzy(q, c.label));
-  const list: Item[] = files
-    .get()
-    .filter((f) => fuzzy(q, f))
+  if (mode === 'commands') return rank(commands(), q, (c) => [c.label]);
+  const list: Item[] = rank(files.get(), q, (f) => [displayName(f), f])
+    .slice(0, MAX_ROWS)
     .map((f) => ({ label: displayName(f), icon: icons.file, hint: f.includes('/') ? f : undefined, run: () => openNote(f) }));
   if (q && !files.get().some((f) => displayName(f).toLowerCase() === q.toLowerCase())) {
     list.push({ label: `Create “${q}”`, icon: icons.plus, create: true, run: () => createNote(q) });
@@ -110,7 +107,9 @@ function source(q: string): Item[] {
 
 function select(i: number) {
   const list = $('#palette-list');
-  list.querySelector('.selected')?.classList.remove('selected');
+  const old = list.querySelector('.selected');
+  old?.classList.remove('selected');
+  old?.setAttribute('aria-selected', 'false');
   index = i;
   const el = list.querySelector<HTMLElement>(`#pal-${i}`);
   if (!el) return input().removeAttribute('aria-activedescendant');
@@ -128,7 +127,8 @@ function render() {
   const rows: HTMLElement[] = [];
   let group: string | undefined;
   items.forEach((item, i) => {
-    if (item.group && item.group !== group) {
+    // Best matches first means groups no longer sit together.
+    if (!q && item.group && item.group !== group) {
       group = item.group;
       rows.push(h('div', { class: 'palette-group', role: 'presentation' }, group));
     }
@@ -173,13 +173,15 @@ export function openPalette(m: 'files' | 'commands') {
   const el = input();
   el.placeholder = m === 'files' ? 'Find or create a note…' : 'Type a command…';
   el.value = '';
+  stay($('#palette'));
   $('#palette').classList.remove('hidden');
   el.focus();
   render();
 }
 
 function close(refocus = true) {
-  $('#palette').classList.add('hidden');
+  const el = $('#palette');
+  leave(el, () => el.classList.add('hidden'));
   if (refocus) focusEditor();
 }
 

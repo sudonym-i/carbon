@@ -451,6 +451,9 @@ class LangWidget extends WidgetType {
 }
 
 /** Header of a Python cell: language, run / stop button, execution count. */
+/** Timers of the running cells' clocks, by widget element. */
+const clocks = new WeakMap<HTMLElement, ReturnType<typeof setInterval>>();
+
 class RunWidget extends WidgetType {
   constructor(
     readonly lang: string,
@@ -460,11 +463,12 @@ class RunWidget extends WidgetType {
     readonly inline: boolean,
     /** The note's first Python cell: it carries the "Run all" button. */
     readonly first: boolean,
+    readonly since: number | null,
   ) {
     super();
   }
   eq(o: RunWidget) {
-    return o.lang === this.lang && o.state === this.state && o.count === this.count && o.stale === this.stale && o.inline === this.inline && o.first === this.first;
+    return o.lang === this.lang && o.state === this.state && o.count === this.count && o.stale === this.stale && o.inline === this.inline && o.first === this.first && o.since === this.since;
   }
   toDOM(view: EditorView) {
     const el = document.createElement('span');
@@ -473,7 +477,7 @@ class RunWidget extends WidgetType {
     btn.type = 'button';
     btn.className = 'cb-cell-run';
     const busy = !!this.state;
-    btn.title = busy ? 'Interrupt (stop the running cell)' : 'Run cell (⇧↩)';
+    btn.title = this.state === 'stopping' ? 'Stop Python now (clears variables)' : busy ? 'Interrupt (stop the running cell)' : 'Run cell (⇧↩)';
     btn.setAttribute('aria-label', busy ? 'Interrupt cell' : 'Run cell');
     btn.innerHTML = busy ? icons.stop : icons.play;
     btn.addEventListener('mousedown', (e) => {
@@ -493,7 +497,8 @@ class RunWidget extends WidgetType {
     });
     const info = document.createElement('span');
     info.className = 'cb-cell-info';
-    if (this.state === 'running') info.textContent = 'running…';
+    if (this.state === 'running') this.showElapsed(el, info);
+    else if (this.state === 'stopping') info.textContent = 'stopping…';
     else if (this.state === 'queued') info.textContent = 'queued';
     else if (this.count !== null) info.textContent = this.stale ? `[${this.count}] · edited` : `[${this.count}]`;
     const lang = document.createElement('span');
@@ -502,6 +507,18 @@ class RunWidget extends WidgetType {
     if (this.first) el.append(runAllButton(view));
     el.append(btn, info, lang);
     return el;
+  }
+  /** From the first second on, how long the cell has been running. */
+  private showElapsed(el: HTMLElement, info: HTMLElement) {
+    const tick = () => {
+      const s = Math.floor((Date.now() - (this.since ?? Date.now())) / 1000);
+      info.textContent = s < 1 ? 'running…' : `running ${s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`}`;
+    };
+    tick();
+    clocks.set(el, setInterval(tick, 1000));
+  }
+  destroy(el: HTMLElement) {
+    clearInterval(clocks.get(el));
   }
   ignoreEvent() {
     return true;
@@ -635,6 +652,8 @@ class StreamWidget extends WidgetType {
 
 const hide = Decoration.replace({});
 const mark = (cls: string) => Decoration.mark({ class: cls });
+/** Like `mark`, for what is not prose: the spellchecker leaves it alone. */
+const source = (cls: string) => Decoration.mark({ class: cls, attributes: { spellcheck: 'false' } });
 const line = (cls: string) => Decoration.line({ class: cls });
 const bullet = Decoration.replace({ widget: new BulletWidget() });
 
@@ -661,7 +680,7 @@ function runsByPos(state: EditorState): Map<number, RunInfo> {
   for (const r of state.field(runs, false) ?? []) {
     const prev = runByPos.get(r.pos);
     // Several runs of one cell queued: show the one furthest along.
-    if (!prev || (prev.state === 'queued' && r.state === 'running')) runByPos.set(r.pos, r);
+    if (!prev || (prev.state === 'queued' && r.state !== 'queued')) runByPos.set(r.pos, r);
   }
   return runByPos;
 }
@@ -875,7 +894,7 @@ function decorateRange(state: EditorState, an: Analysis, preamble: string, shown
       }
       case 'raw': {
         const active = touches(nd.from, nd.to);
-        out.push(mark('cb-inline-code').range(nd.from, nd.to));
+        out.push(source('cb-inline-code').range(nd.from, nd.to));
         if (!active && nd.to - nd.from > 2) {
           out.push(hide.range(nd.from, nd.from + 1));
           out.push(hide.range(nd.to - 1, nd.to));
@@ -887,7 +906,7 @@ function decorateRange(state: EditorState, an: Analysis, preamble: string, shown
         const cell = isPython(nd.lang) ? cellByFrom.get(nd.from) : undefined;
         const run = cell && runByPos.get(cell.from);
         const runWidget = (inline: boolean) =>
-          new RunWidget(nd.lang, run?.state ?? null, cell?.output?.count ?? null, !!cell?.output && cell.output.hash !== cell.hash, inline, cell === cells[0]);
+          new RunWidget(nd.lang, run?.state ?? null, cell?.output?.count ?? null, !!cell?.output && cell.output.hash !== cell.hash, inline, cell === cells[0], run?.since ?? null);
         if (cell) {
           if (active) out.push(Decoration.widget({ widget: runWidget(true), side: 1 }).range(doc.lineAt(nd.from).to));
           if (run && (run.stream || run.prompt)) {
@@ -902,9 +921,9 @@ function decorateRange(state: EditorState, an: Analysis, preamble: string, shown
           if (last) cls += ' cb-codeblock-last';
           out.push(line(cls).range(l.from));
         });
-        markRange(mark('cb-codeblock-text'), nd.openTo, nd.closeFrom);
+        markRange(source('cb-codeblock-text'), nd.openTo, nd.closeFrom);
         if (active) {
-          out.push(markerMark.range(nd.from, nd.openTo));
+          out.push(source('cb-marker').range(nd.from, nd.openTo));
           if (nd.closeFrom < nd.to) out.push(markerMark.range(nd.closeFrom, nd.to));
         } else {
           out.push(Decoration.replace({ widget: cell ? runWidget(false) : new LangWidget(nd.lang) }).range(nd.from, nd.openTo));
@@ -928,7 +947,7 @@ function decorateRange(state: EditorState, an: Analysis, preamble: string, shown
             skipUntil = nd.to;
           }
         } else {
-          if (full || block) out.push(mark('cb-math-src').range(nd.from, nd.to));
+          if (full || block) out.push(source('cb-math-src').range(nd.from, nd.to));
           if (block) {
             // Live preview underneath while editing, like Obsidian.
             const b = doc.lineAt(nd.to).to;
@@ -947,13 +966,13 @@ function decorateRange(state: EditorState, an: Analysis, preamble: string, shown
             skipUntil = b;
           } else {
             eachLine(nd.from, nd.to, (l) => out.push(line('cb-code-line').range(l.from)));
-            out.push(mark('cb-code').range(nd.from, nd.to));
+            out.push(source('cb-code').range(nd.from, nd.to));
             const b = doc.lineAt(nd.to).to;
             out.push(Decoration.widget({ widget: new BlockWidget(src, preamble, key, true), block: true, side: 1 }).range(b));
           }
         } else if (nd.kind === 'rule') {
           eachLine(nd.from, nd.to, (l) => out.push(line('cb-rule-line').range(l.from)));
-          out.push(mark('cb-code cb-rule').range(nd.from, nd.to));
+          out.push(source('cb-code cb-rule').range(nd.from, nd.to));
         } else {
           const link = LINK_RE.exec(text.slice(nd.from, nd.to));
           if (link && !touches(nd.from, nd.to)) {
@@ -973,7 +992,7 @@ function decorateRange(state: EditorState, an: Analysis, preamble: string, shown
               out.push(hide.range(urlTo, nd.to));
             }
           } else {
-            out.push(mark('cb-code').range(nd.from, nd.to));
+            out.push(source('cb-code').range(nd.from, nd.to));
           }
         }
         break;
@@ -982,14 +1001,14 @@ function decorateRange(state: EditorState, an: Analysis, preamble: string, shown
         out.push(mark('cb-comment').range(nd.from, nd.to));
         break;
       case 'link':
-        out.push(Decoration.mark({ class: 'cb-link', attributes: { 'data-href': text.slice(nd.from, nd.to) } }).range(nd.from, nd.to));
+        out.push(Decoration.mark({ class: 'cb-link', attributes: { 'data-href': text.slice(nd.from, nd.to), spellcheck: 'false' } }).range(nd.from, nd.to));
         break;
       case 'label':
-        out.push(mark('cb-label').range(nd.from, nd.to));
+        out.push(source('cb-label').range(nd.from, nd.to));
         break;
       case 'ref': {
         if (touches(nd.from, nd.to)) {
-          out.push(mark('cb-ref').range(nd.from, nd.to));
+          out.push(source('cb-ref').range(nd.from, nd.to));
           break;
         }
         const name = text.slice(nd.from + 1, nd.to);

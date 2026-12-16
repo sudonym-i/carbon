@@ -11,7 +11,7 @@ import { focusEditor } from './notes';
 import { pythonPane } from './pythonSettings';
 import { typstSettings, update } from './settings';
 import { store, vault } from './state';
-import { toast } from './ui';
+import { confirmCopied, dismissDialog, toast } from './ui';
 
 const keyOf = (sec: Section, f: Field) => `${sec.id}.${f.key}`;
 const valueOf = (sec: Section, f: Field) => typstSettings.get().values[keyOf(sec, f)];
@@ -32,10 +32,14 @@ const pdfTag = () => h('span', { class: 'set-tag', title: PDF_ONLY_TITLE }, 'PDF
 /** A segmented control; `value` is compared with `===`. */
 function segmented<T>(opts: [string, T][], value: T, onPick: (v: T) => void, labelledBy?: string, label?: string): HTMLElement {
   const group = h('div', { class: 'set-seg', role: 'radiogroup', 'aria-labelledby': labelledBy, 'aria-label': label });
+  const highlight = (v: T) => group.style.setProperty('--i', String(Math.max(0, opts.findIndex(([, ov]) => ov === v))));
+  group.style.setProperty('--n', String(opts.length));
+  highlight(value);
   const buttons = opts.map(([text, v]) =>
     h('button', { type: 'button', role: 'radio', 'aria-checked': String(value === v), tabindex: value === v ? '0' : '-1', class: value === v ? 'on' : '', onclick: () => pick(v) }, text),
   );
   function pick(v: T, focus = false) {
+    highlight(v);
     opts.forEach(([, ov], i) => {
       const on = ov === v;
       buttons[i].classList.toggle('on', on);
@@ -240,7 +244,7 @@ const EXTRA_PANES: { pane: Exclude<Pane, Section>; title: string; words: string;
 
 /** `'packages'` opens the Python pane with the package field focused. */
 export function openSettingsDialog(initial?: 'python' | 'packages') {
-  if (!vault.get() || document.querySelector('.settings-dialog')) return;
+  if (!vault.get() || document.querySelector('.settings-dialog[open]')) return;
   const saved = initial ? 'python' : store.get('settings-pane');
   let pane: Pane = saved === 'python' || saved === 'custom' || saved === 'code' ? saved : (sections.find((s) => s.id === saved) ?? sections[0]);
   let query = '';
@@ -391,6 +395,7 @@ export function openSettingsDialog(initial?: 'python' | 'packages') {
       };
       copy.addEventListener('click', async () => {
         await navigator.clipboard.writeText(toPreamble(typstSettings.get(), codeMode));
+        confirmCopied(copy, 'Rules copied');
         toast('Paste them at the top of a note to make it self-contained.', { kind: 'success', title: 'Rules copied' });
       });
       fill();
@@ -535,7 +540,7 @@ export function openSettingsDialog(initial?: 'python' | 'packages') {
     }
   });
   dlg.addEventListener('close', () => {
-    dlg.remove();
+    dismissDialog(dlg);
     focusEditor();
   });
   dlg.addEventListener('mousedown', (e) => {

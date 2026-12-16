@@ -95,3 +95,110 @@ test('preview: opening does not dim the desk, and known thumbnails show at once'
   const loading = await frames(page, picker, () => document.querySelectorAll('.tpl-thumb.loading').length);
   expect(Math.max(...loading)).toBe(0);
 });
+
+const tree = { '/n/a.typ': '= A\n', '/n/sub/b.typ': '= B\n', '/n/sub/c.typ': '= C\n', '/n/sub/d.typ': '= D\n' };
+
+test('palette: closing fades it, while the editor already has the focus', async ({ carbon, page }) => {
+  await carbon.boot({ files, folder: '/n' });
+  await carbon.press('Mod+p');
+  await expect(page.locator('#palette-input')).toBeFocused();
+  await page.waitForTimeout(250);
+  const seen = await frames(
+    page,
+    () => document.querySelector('#palette-input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })),
+    () => {
+      const el = document.querySelector('#palette')!;
+      return { hidden: el.classList.contains('hidden'), opacity: Number(getComputedStyle(el).opacity), inEditor: !!document.activeElement?.closest('.cm-editor') };
+    },
+  );
+  expect(seen.slice(1).every((f) => f.inEditor)).toBe(true);
+  expect(seen.some((f) => !f.hidden && f.opacity < 1)).toBe(true);
+  expect(seen.at(-1)!.hidden).toBe(true);
+  // Reopened while it fades: it stays.
+  await carbon.press('Mod+p');
+  await page.keyboard.press('Escape');
+  await carbon.press('Mod+p');
+  await page.waitForTimeout(500);
+  await expect(page.locator('#palette')).toBeVisible();
+  await expect(page.locator('#palette-input')).toBeFocused();
+  await page.keyboard.type('zoom');
+  await expect(page.locator('.palette-item').first()).toContainText('Zoom');
+});
+
+test('folders: slide open and shut, and turn around midway', async ({ carbon, page }) => {
+  await carbon.boot({ files: tree, folder: '/n' });
+  const click = () => document.querySelector<HTMLElement>('[data-dir="sub"]')!.click();
+  const height = () => document.querySelector('[data-children="sub"]')!.getBoundingClientRect().height;
+  const shut = await frames(page, click, height);
+  expect(shut.at(-1)).toBe(0);
+  expect(shut.some((x) => x > 1 && x < shut[0] - 1)).toBe(true);
+  for (let i = 1; i < shut.length; i++) expect(shut[i]).toBeLessThanOrEqual(shut[i - 1] + 0.5);
+  const turned = await page.evaluate(async () => {
+    const el = document.querySelector<HTMLElement>('[data-dir="sub"]')!;
+    const height = () => document.querySelector('[data-children="sub"]')!.getBoundingClientRect().height;
+    el.click();
+    for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+    const before = height();
+    el.click();
+    return { before, after: height() };
+  });
+  expect(Math.abs(turned.after - turned.before)).toBeLessThan(2);
+  await expect.poll(() => page.evaluate(height)).toBe(0);
+});
+
+test('sidebar tabs: the highlight slides across', async ({ carbon, page }) => {
+  await carbon.boot({ files, folder: '/n' });
+  const seen = await frames(
+    page,
+    () => document.querySelector<HTMLElement>('[data-tab="outline"]')!.click(),
+    () => getComputedStyle(document.querySelector('.segmented')!, '::before').translate,
+  );
+  expect(new Set(seen).size).toBeGreaterThan(3);
+});
+
+test('tabs: a closed tab gives its space back gradually', async ({ carbon, page }) => {
+  await carbon.boot({ files, folder: '/n', store: { 'tabs:/n': JSON.stringify({ paths: ['a.typ', 'b.typ'], active: 1 }) } });
+  const seen = await frames(
+    page,
+    () => document.querySelector<HTMLElement>('.tab .tab-close')!.click(),
+    () => [...document.querySelectorAll('.tab')].at(-1)!.getBoundingClientRect().left,
+  );
+  for (let i = 1; i < seen.length; i++) expect(seen[i]).toBeLessThanOrEqual(seen[i - 1] + 0.5);
+  expect(seen.some((x) => x < seen[0] - 1 && x > seen.at(-1)! + 1)).toBe(true);
+  await expect(page.locator('.tab')).toHaveCount(1);
+});
+
+test('dialog: the answer does not wait for the fade', async ({ carbon, page }) => {
+  await carbon.boot({ files, folder: '/n' });
+  await carbon.press('Mod+p');
+  await page.locator('#palette-input').fill('delete current');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('dialog[open]')).toBeVisible();
+  await page.waitForTimeout(250);
+  const seen = await frames(
+    page,
+    () => document.querySelector<HTMLElement>('dialog .btn-danger')!.click(),
+    () => {
+      const d = document.querySelector('dialog');
+      return { there: !!d, open: !!d?.open, top: d ? Math.round(d.getBoundingClientRect().top) : null };
+    },
+  );
+  const fading = seen.filter((f) => f.there && !f.open);
+  expect(fading.length).toBeGreaterThan(0);
+  expect(Math.abs(fading[0].top! - seen[0].top!)).toBeLessThanOrEqual(4); // fades where it was
+  expect(seen.at(-1)!.there).toBe(false);
+  await expect.poll(() => carbon.fake((t) => t.exists('/n/a.typ'))).toBe(false);
+});
+
+test('reduced motion: everything changes at once', async ({ carbon, page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await carbon.boot({ files: tree, folder: '/n' });
+  const now = await page.evaluate(() => {
+    document.querySelector<HTMLElement>('[data-dir="sub"]')!.click();
+    const folder = document.querySelector('[data-children="sub"]')!.getBoundingClientRect().height;
+    document.querySelector<HTMLElement>('[data-action="palette"]')!.click();
+    document.querySelector('#palette-input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    return { folder, palette: document.querySelector('#palette')!.classList.contains('hidden') };
+  });
+  expect(now).toEqual({ folder: 0, palette: true });
+});

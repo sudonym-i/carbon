@@ -44,6 +44,15 @@ vi.mock('/src/typst/render.ts', async () => {
   document.dispatchEvent = (e: Event) => (e.type === 'selectionchange' ? true : dispatch(e));
 }
 
+// happy-dom has animations but no layout or frames to play them in. Without
+// them the app changes at once, as under reduced motion; e2e/animations.spec.ts
+// covers the real thing.
+if (typeof Element !== 'undefined') {
+  const proto = Element.prototype as unknown as Record<string, unknown>;
+  proto.animate = undefined;
+  proto.getAnimations = undefined;
+}
+
 // The app leaves timers running (autosave debounces, the 1.5 s idle prefetch in
 // src/app/lazy.ts). One that outlives the file fires after happy-dom is torn
 // down, throws "window is not defined", and fails the run as an unhandled

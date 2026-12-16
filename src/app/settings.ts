@@ -79,7 +79,7 @@ const dialog = lazy(() => import('./settingsDialog'), 'settings');
 
 /** `'packages'` opens the Python pane with the package field focused. */
 export function openSettings(initial?: 'python' | 'packages') {
-  if (!vault.get() || document.querySelector('.settings-dialog')) return;
+  if (!vault.get() || document.querySelector('.settings-dialog[open]')) return;
   const d = dialog.now();
   if (d) d.openSettingsDialog(initial);
   else dialog.get().then((m) => m.openSettingsDialog(initial), () => undefined);

@@ -20,6 +20,12 @@
   overflow: hidden;
   animation: pop-in var(--dur) var(--ease-out);
 }
+.palette-backdrop.leaving {
+  animation: fade-out var(--dur-exit) var(--ease-in) forwards;
+}
+.palette-backdrop.leaving .palette {
+  animation: pop-out var(--dur-exit) var(--ease-in) forwards;
+}
 .palette-search {
   display: flex;
   align-items: center;

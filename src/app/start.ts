@@ -4,6 +4,7 @@ import { baseName, parentDir } from '../vault';
 import { $, h, icon } from './dom';
 import { lookupOpen } from './lookup';
 import { vault } from './state';
+import { busyWhile } from './ui';
 import { forgetRecent, openFile, openFolder, openRecent, recent } from './vaults';
 
 const home = (p: string) => p.replace(/^\/Users\/[^/]+(?=\/|$)/, '~').replace(/^\/home\/[^/]+(?=\/|$)/, '~');
@@ -36,7 +37,7 @@ function render() {
                   {},
                   h(
                     'button',
-                    { type: 'button', class: 'start-item', title: r.path, onclick: () => openRecent(r) },
+                    { type: 'button', class: 'start-item', title: r.path, onclick: (e: MouseEvent) => void busyWhile(e.currentTarget as HTMLElement, openRecent(r)) },
                     icon(r.kind === 'folder' ? icons.folder : icons.file),
                     h('span', { class: 'start-name' }, baseName(r.path).replace(/\.typ$/, '')),
                     h('span', { class: 'start-path' }, home(parentDir(r.path))),

@@ -112,6 +112,25 @@ describe('python cells', () => {
     await until(() => output(app), { message: 'output after interrupt' });
   });
 
+  it('Stop shows at once, even while Python is still starting', async () => {
+    const app = await bootApp({ folder: '/n', files: { '/n/a.typ': '```python\nprint(1)\n```\n' } });
+    const internals = (window as any).__TAURI_INTERNALS__;
+    const invoke = internals.invoke;
+    let start = () => {};
+    internals.invoke = async (cmd: string, args: unknown, options: unknown) => {
+      if (cmd === 'kernel_start') await new Promise<void>((r) => (start = r));
+      return invoke(cmd, args, options);
+    };
+    document.querySelector<HTMLElement>('.cb-cell-run')!.click();
+    await until(() => app.view().state.field(app.status.runs)[0]?.state === 'running');
+    app.python.interrupt();
+    expect(app.view().state.field(app.status.runs)[0].state).toBe('stopping');
+    expect(document.querySelector('.cb-cell-info')!.textContent).toBe('stopping…');
+    start();
+    await until(() => !app.view().state.field(app.status.runs).length);
+    expect(app.fake.calls.some((c) => c.cmd === 'kernel_exec')).toBe(false);
+  });
+
   it('a kernel that fails to start shows a toast', async () => {
     const app = await bootApp({ folder: '/n', files: { '/n/a.typ': cell('print(1)') + '\n' } });
     app.fake.kernel.startError = 'No Python 3 found';

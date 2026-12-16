@@ -4,10 +4,10 @@ import { invoke } from '@tauri-apps/api/core';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { outline } from '../editor/livePreview';
 import { icons } from '../icons';
-import { $, h, icon, withoutTransitions } from './dom';
+import { $, animate, fileManager, h, icon, withoutTransitions } from './dom';
 import { contextMenu, type MenuItem } from './menu';
 import { createFolder, createNoteIn, deleteFolder, deleteNote, moveItem, openNote } from './notes';
-import { current, debounce, dirOf, displayName, editorState, files, folders, reading, store, vault, vaultKey, view } from './state';
+import { current, debounce, dirOf, displayName, editorState, files, folders, opening, reading, store, vault, vaultKey, view } from './state';
 import { toast } from './ui';
 
 const mobile = window.matchMedia('(max-width: 720px)');
@@ -61,8 +61,32 @@ function loadCollapsed() {
 
 const saveCollapsed = () => store.set(vaultKey('collapsed'), JSON.stringify([...collapsed]));
 
+/** Folders opening or closing right now. */
+const folding = new WeakMap<HTMLElement, Animation>();
+/** Taller groups open and close at once: too many rows to lay out in every frame. */
+const MAX_FOLD_HEIGHT = 6600;
+
+/** Show or hide a folder's rows; asked again midway, it turns around from where it is. */
+function fold(group: HTMLElement, open: boolean, slide: boolean) {
+  const from = folding.has(group) || !open ? group.offsetHeight : 0;
+  folding.get(group)?.cancel();
+  folding.delete(group);
+  group.classList.toggle('collapsed', !open);
+  if (!slide) return group.classList.remove('folding');
+  group.classList.add('folding');
+  const full = group.offsetHeight;
+  const a = full > MAX_FOLD_HEIGHT ? null : animate(group, [{ height: `${from}px` }, { height: `${open ? full : 0}px` }], open ? 180 : 140);
+  if (!a) return group.classList.remove('folding');
+  folding.set(group, a);
+  a.onfinish = () => {
+    if (folding.get(group) !== a) return;
+    folding.delete(group);
+    group.classList.remove('folding');
+  };
+}
+
 /** Expand or collapse a folder (`sub` or `sub/deep`) in place, without re-rendering the tree. */
-export function setFolderOpen(path: string, open: boolean) {
+export function setFolderOpen(path: string, open: boolean, slide = false) {
   if (open === !collapsed.has(path)) return;
   if (open) collapsed.delete(path);
   else collapsed.add(path);
@@ -70,7 +94,21 @@ export function setFolderOpen(path: string, open: boolean) {
   const panel = $('#panel-files');
   const sel = CSS.escape(path);
   panel.querySelector(`[data-dir="${sel}"]`)?.setAttribute('aria-expanded', String(open));
-  panel.querySelector(`[data-children="${sel}"]`)?.classList.toggle('collapsed', !open);
+  const group = panel.querySelector<HTMLElement>(`[data-children="${sel}"]`);
+  if (group) fold(group, open, slide);
+}
+
+/** Point out the row of something just created or moved; inside a closed folder, the folder's. */
+function pointOut(path: string) {
+  const panel = $('#panel-files');
+  const parts = path.split('/');
+  const folderAbove = parts.findIndex((_, i) => i < parts.length - 1 && collapsed.has(parts.slice(0, i + 1).join('/')));
+  const sel = CSS.escape(folderAbove < 0 ? path : parts.slice(0, folderAbove + 1).join('/'));
+  const row = panel.querySelector<HTMLElement>(`[data-path="${sel}"], [data-dir="${sel}"]`);
+  if (!row) return;
+  row.scrollIntoView({ block: 'nearest' });
+  row.classList.add('arrived');
+  row.addEventListener('animationend', () => row.classList.remove('arrived'), { once: true });
 }
 
 /** Expand every folder above a path (`sub/deep/` or `sub/deep/a.typ`), so it can be seen. */
@@ -93,11 +131,11 @@ function renderDir(dir: Dir, active: string | null, prefix = ''): HTMLElement[] 
           title: path,
           'data-dir': path,
           'aria-expanded': String(open),
-          onclick: () => setFolderOpen(path, collapsed.has(path)),
+          onclick: () => setFolderOpen(path, collapsed.has(path), true),
           onkeydown: (e: KeyboardEvent) => {
             if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
             e.preventDefault();
-            setFolderOpen(path, e.key === 'ArrowRight');
+            setFolderOpen(path, e.key === 'ArrowRight', true);
           },
         },
         icon(icons.chevron, 'ic tree-chevron'),
@@ -125,6 +163,9 @@ function renderDir(dir: Dir, active: string | null, prefix = ''): HTMLElement[] 
 let rendering = false;
 let pending: { dir: string; kind: 'note' | 'folder'; row: HTMLElement; input: HTMLInputElement } | null = null;
 
+/** The note to highlight: the one clicked, even while it is still being read. */
+const activeNote = () => opening.get() ?? current.get();
+
 /** The note the tree last showed as active, to reveal it when another note opens. */
 let shownActive: string | null = null;
 
@@ -132,7 +173,7 @@ function renderFiles() {
   const panel = $('#panel-files');
   loadCollapsed();
   // Opening a note inside a collapsed folder expands the folders above it.
-  const active = current.get();
+  const active = activeNote();
   if (active && active !== shownActive) {
     const parts = active.split('/').slice(0, -1);
     const above = parts.map((_, i) => parts.slice(0, i + 1).join('/')).filter((d) => collapsed.has(d));
@@ -141,7 +182,7 @@ function renderFiles() {
   shownActive = active;
   const typing = pending && document.activeElement === pending.input;
   rendering = true;
-  panel.replaceChildren(...renderDir(buildTree(files.get(), folders.get()), current.get()));
+  panel.replaceChildren(...renderDir(buildTree(files.get(), folders.get()), active));
   // Re-renders (e.g. from the folder watcher) keep a half-typed name.
   if (pending && !placeNameRow(pending.row, pending.dir, pending.kind)) pending = null;
   if (typing) pending?.input.focus();
@@ -149,7 +190,8 @@ function renderFiles() {
 }
 
 /** Another note is showing: move the highlight to it without rebuilding the tree. */
-function markActive(path: string | null) {
+function markActive() {
+  const path = activeNote();
   if (path === shownActive) return;
   const panel = $('#panel-files');
   const row = path === null ? null : panel.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`);
@@ -163,6 +205,7 @@ function markActive(path: string | null) {
   revealIn(path);
   row.classList.add('active');
   row.setAttribute('aria-current', 'page');
+  row.scrollIntoView({ block: 'nearest' });
 }
 
 /** Put the name row at the top of its folder's notes (or folders). False if the folder is gone. */
@@ -201,8 +244,8 @@ function showNameInput(dir: string, kind: 'note' | 'folder') {
     row.remove();
     const name = input.value;
     if (!commit || !name.trim()) return;
-    if (kind === 'note') await createNoteIn(dir, name);
-    else await createFolder(dir, name);
+    const made = kind === 'note' ? await createNoteIn(dir, name) : await createFolder(dir, name);
+    if (made) pointOut(made);
   };
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') finish(true);
@@ -217,9 +260,6 @@ function showNameInput(dir: string, kind: 'note' | 'folder') {
   });
   input.focus();
 }
-
-const platform = navigator.platform;
-const fileManager = /Mac/i.test(platform) ? 'Finder' : /Win/i.test(platform) ? 'File Explorer' : 'File Manager';
 
 const failed = (title: string) => (e: unknown) => toast(String((e as Error)?.message ?? e), { kind: 'error', title });
 /** Show a file selected in its folder. */
@@ -305,15 +345,29 @@ function highlightDrop(dir: string | null) {
 /** The folder a drag is hovering over, which opens if it stays there. */
 let springDir: string | null = null;
 let springTimer: number | undefined;
+/** Scrolls the tree while the pointer stays near its top or bottom edge. */
+let scrollFrame = 0;
 
-function endDrag() {
+/** Let go of the ghost: it fades where it was dropped, or goes back to its row. */
+function releaseGhost(ghost: HTMLElement, back: HTMLElement | null) {
+  const at = ghost.style.transform;
+  const r = back?.offsetParent ? back.getBoundingClientRect() : null;
+  const a = animate(ghost, [{ transform: at, opacity: 1 }, { transform: r ? `translate(${r.left}px, ${r.top}px)` : `${at} scale(0.96)`, opacity: 0 }], r ? 200 : 120);
+  if (!a) return ghost.remove();
+  ghost.style.opacity = '0'; // once it has played
+  a.finished.then(() => ghost.remove(), () => ghost.remove());
+}
+
+function endDrag(dropped = false) {
   if (!drag) return;
   clearTimeout(springTimer);
+  cancelAnimationFrame(scrollFrame);
+  scrollFrame = 0;
   springDir = null;
-  drag.ghost?.remove();
+  if (drag.ghost) releaseGhost(drag.ghost, dropped ? null : $('#panel-files').querySelector<HTMLElement>('button.dragging'));
   highlightDrop(null);
   $('#panel-files').querySelectorAll('.dragging').forEach((e) => e.classList.remove('dragging'));
-  document.body.classList.remove('tree-dragging');
+  document.body.classList.remove('tree-dragging', 'tree-no-drop');
   window.removeEventListener('pointermove', onDragMove);
   window.removeEventListener('pointerup', onDragEnd);
   window.removeEventListener('pointercancel', cancelDrag);
@@ -359,33 +413,62 @@ function onDragMove(e: PointerEvent) {
     getSelection()?.removeAllRanges();
   }
   e.preventDefault();
+  drag.x = e.clientX;
+  drag.y = e.clientY;
   drag.ghost.style.transform = `translate(${e.clientX + 12}px, ${e.clientY + 6}px)`;
-  const dir = dropDir(e.clientX, e.clientY);
+  aimDrag();
+  if (edgeScroll()) scrollFrame ||= requestAnimationFrame(scrollOn);
+}
+
+/** Work out where a drop would go now, and show it. */
+function aimDrag() {
+  if (!drag) return;
+  const dir = dropDir(drag.x, drag.y);
   drag.dest = dir !== null && canDrop(drag.path, drag.isDir, dir) ? dir : null;
   highlightDrop(drag.dest);
+  // Over its own folder a drop changes nothing, which needs no warning.
+  document.body.classList.toggle('tree-no-drop', drag.dest === null && dir !== dirOf(drag.path));
   // Hovering over a collapsed folder for a moment opens it, to drop deeper inside.
   const hoverDir = drag.dest ? drag.dest.slice(0, -1) : null;
   if (hoverDir !== springDir) {
     clearTimeout(springTimer);
     springDir = hoverDir;
-    if (hoverDir && collapsed.has(hoverDir)) springTimer = window.setTimeout(() => setFolderOpen(hoverDir, true), 600);
+    if (hoverDir && collapsed.has(hoverDir)) springTimer = window.setTimeout(() => setFolderOpen(hoverDir, true, true), 600);
   }
-  // Scroll the tree when dragging near its top or bottom edge.
+}
+
+/** How far to scroll the tree per frame: faster closer to the edge, 0 away from it. */
+function edgeScroll(): number {
+  if (!drag) return 0;
+  const r = $('#panel-files').getBoundingClientRect();
+  if (drag.x < r.left || drag.x > r.right) return 0;
+  const speed = (inside: number) => Math.min(12, Math.ceil((28 - inside) / 3));
+  if (drag.y < r.top + 28) return -speed(drag.y - r.top);
+  if (drag.y > r.bottom - 28) return speed(r.bottom - drag.y);
+  return 0;
+}
+
+function scrollOn() {
+  scrollFrame = 0;
+  const by = edgeScroll();
+  if (!by) return;
   const panel = $('#panel-files');
-  const r = panel.getBoundingClientRect();
-  if (e.clientY < r.top + 24) panel.scrollTop -= 8;
-  else if (e.clientY > r.bottom - 24) panel.scrollTop += 8;
+  const before = panel.scrollTop;
+  panel.scrollTop += by;
+  if (panel.scrollTop === before) return; // at the end
+  aimDrag(); // other rows are under the pointer now
+  scrollFrame = requestAnimationFrame(scrollOn);
 }
 
 function onDragEnd() {
   const d = drag;
-  endDrag();
+  endDrag(d?.dest !== null);
   if (!d?.ghost) return;
   // The click that ends a drag shouldn't also open the note under the pointer.
   const swallow = (e: Event) => (e.stopPropagation(), e.preventDefault());
   window.addEventListener('click', swallow, { capture: true, once: true });
   setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0);
-  if (d.dest !== null) moveItem(d.path, d.dest);
+  if (d.dest !== null) void moveItem(d.path, d.dest).then((to) => to && pointOut(to));
 }
 
 // ---------------------------------------------------------------- outline
@@ -459,6 +542,7 @@ function renderOutline() {
 // ---------------------------------------------------------------- tabs
 
 export function showTab(tab: 'files' | 'outline') {
+  $('.sidebar .segmented').style.setProperty('--i', tab === 'files' ? '0' : '1');
   document.querySelectorAll<HTMLElement>('.segmented [role="tab"]').forEach((t) => {
     const on = t.dataset.tab === tab;
     t.classList.toggle('active', on);
@@ -485,6 +569,7 @@ export function initSidebar() {
   files.subscribe(renderFiles);
   folders.subscribe(renderFiles);
   current.subscribe(markActive);
+  opening.subscribe(markActive);
   $('#panel-files').addEventListener('contextmenu', onFilesContextMenu);
   $('#panel-files').addEventListener('pointerdown', onDragStart);
   let outlined: string | null = null; // note the outline is for

@@ -19,6 +19,15 @@
   box-shadow: 0 0 0 1px var(--border);
   animation: lk-in var(--dur) var(--ease-out);
 }
+.lookup.leaving {
+  animation: lk-out var(--dur-exit) var(--ease-in) forwards;
+}
+@keyframes lk-out {
+  to {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+}
 .lookup[hidden] {
   display: none;
 }
@@ -30,10 +39,12 @@
 }
 /* Docked beside the editor on wide screens; floating over it otherwise. */
 @media (min-width: 1100px) {
+  /* The document makes room while the drawer fades in, and takes it back as it fades out. */
+  .app {
+    transition: padding-right var(--dur) var(--ease-out);
+  }
   .app.lookup-open {
     padding-right: calc(var(--lookup-w) + 2 * var(--frame));
-    /* Opening only: the document makes room while the drawer fades in, rather than baring the backdrop. */
-    transition: padding-right var(--dur) var(--ease-out);
   }
 }
 @media (max-width: 1099px) {
@@ -282,6 +293,9 @@
 .btn.btn-ghost:hover {
   background: var(--bg-hover);
   color: var(--text);
+}
+.btn.btn-ghost:active {
+  background: var(--bg-selected);
 }
 .lk-empty {
   padding: 24px 12px;

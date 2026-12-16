@@ -48,7 +48,7 @@ export function initShortcuts() {
   document.querySelectorAll<HTMLElement>('[data-action]').forEach((btn) => {
     const a = btn.dataset.action!;
     // Buttons with a text label keep it; the icon goes first.
-    if (actionIcons[a]) btn.insertAdjacentHTML('afterbegin', actionIcons[a]);
+    if (actionIcons[a] && btn.matches('button')) btn.insertAdjacentHTML('afterbegin', actionIcons[a]);
     if (!btn.getAttribute('aria-label') && btn.title) btn.setAttribute('aria-label', btn.title.replace(/\s*\(.*\)$/, ''));
     btn.addEventListener('click', () => actions[a]?.());
   });

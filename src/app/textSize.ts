@@ -9,6 +9,7 @@
  */
 import { refreshStyle } from './reading';
 import { signal, store } from './state';
+import { flashStatus } from './ui';
 
 /** Editor size at Typst's default document size (11pt). */
 const BASE_PX = 18;
@@ -53,18 +54,24 @@ function setZoom(z: number) {
   refreshTimer = window.setTimeout(refreshStyle, 120);
 }
 
+/** Said at the limits too, where nothing else shows that the key was heard. */
+const sayZoom = () => flashStatus(`Zoom ${Math.round(zoom.get() * 100)}%`);
+
 export function zoomIn() {
   const z = ZOOM_STEPS.find((s) => s > zoom.get() + 1e-6);
   if (z) setZoom(z);
+  sayZoom();
 }
 
 export function zoomOut() {
   const z = [...ZOOM_STEPS].reverse().find((s) => s < zoom.get() - 1e-6);
   if (z) setZoom(z);
+  sayZoom();
 }
 
 export function resetZoom() {
   setZoom(1);
+  sayZoom();
 }
 
 paint();

@@ -38,14 +38,25 @@
   --frame: 8px;
 
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
   --dur-fast: 120ms;
   --dur: 180ms;
+  /* Leaving is quicker than arriving: the user is already onto the next thing. */
+  --dur-exit: 90ms;
+  --dur-cursor: 70ms;
+  /* How far buttons give when pressed. */
+  --press: 0.97;
+  --press-icon: 0.92;
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root {
     --dur-fast: 0ms;
     --dur: 0ms;
+    --dur-exit: 0ms;
+    --dur-cursor: 0ms;
+    --press: 1;
+    --press-icon: 1;
   }
 }
 

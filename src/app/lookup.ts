@@ -8,7 +8,7 @@
  * they stay out of the startup bundle.
  */
 import { icons } from '../icons';
-import { $, h, icon } from './dom';
+import { $, h, icon, leave, stay } from './dom';
 import { lazy } from './lazy';
 import { signal, view } from './state';
 
@@ -75,7 +75,10 @@ export function initLookup() {
   });
   document.body.append(root);
   lookupOpen.subscribe((on) => {
-    root.hidden = !on;
+    if (on) {
+      stay(root);
+      root.hidden = false;
+    } else leave(root, () => (root.hidden = true));
     $('#app').classList.toggle('lookup-open', on);
     document.querySelector('[data-action="lookup"]')?.setAttribute('aria-pressed', String(on));
   });

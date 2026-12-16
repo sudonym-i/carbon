@@ -125,7 +125,8 @@ html.vibrancy .app.sidebar-collapsed .tabbar {
     opacity var(--dur) var(--ease-out),
     visibility var(--dur),
     background-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out);
+    color var(--dur-fast) var(--ease-out),
+    scale var(--dur) var(--ease-out);
 }
 .app:not(.sidebar-collapsed) .tabbar-sidebar-btn {
   width: 0;
@@ -138,7 +139,9 @@ html.vibrancy .app.sidebar-collapsed .tabbar {
   align-items: center;
   gap: 2px;
   min-width: 0;
-  overflow: hidden;
+  /* Scrolls when there are too many; the active tab is kept in view (tabs.ts). */
+  overflow: auto hidden;
+  scrollbar-width: none;
 }
 .tab {
   display: flex;
@@ -171,6 +174,30 @@ html.vibrancy .app.sidebar-collapsed .tabbar {
 .tab:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
+}
+/* New tabs make room for themselves, and closed ones give it back. */
+.tab.entering {
+  animation: tab-in var(--dur) var(--ease-out);
+}
+.tab.leaving {
+  animation: tab-out var(--dur-fast) var(--ease-out) forwards;
+}
+@keyframes tab-in {
+  from {
+    width: 0;
+    min-width: 0;
+    padding: 0;
+    opacity: 0;
+  }
+}
+@keyframes tab-out {
+  to {
+    width: 0;
+    min-width: 0;
+    margin-right: -2px;
+    padding: 0;
+    opacity: 0;
+  }
 }
 .tab-rename {
   flex: 1;
@@ -207,7 +234,26 @@ html.vibrancy .app.sidebar-collapsed .tabbar {
   }
 }
 
+/* Segmented controls (also .set-seg in settings.css): the highlight is one
+ * element that slides to option --i of --n. */
+.segmented::before,
+.set-seg::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc((100% - 2px * (var(--n) + 1)) / var(--n));
+  translate: calc(var(--i) * (100% + 2px)) 0;
+  border-radius: var(--radius);
+  background: var(--bg-popover);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 0 0 1px var(--border);
+  transition: translate var(--dur) var(--ease-out);
+}
 .segmented {
+  --n: 2;
+  --i: 0;
+  position: relative;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 2px;
@@ -217,6 +263,7 @@ html.vibrancy .app.sidebar-collapsed .tabbar {
   background: var(--bg-element);
 }
 .segmented [role='tab'] {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -241,8 +288,6 @@ html.vibrancy .app.sidebar-collapsed .tabbar {
 }
 .segmented [role='tab'].active {
   color: var(--text);
-  background: var(--bg-popover);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 0 0 1px var(--border);
 }
 
 .panel {
@@ -291,6 +336,12 @@ html.vibrancy .app.sidebar-collapsed .tabbar {
   background: var(--bg-hover);
   color: var(--text);
 }
+.tree-item:active,
+.tree-folder:active {
+  background: var(--bg-selected);
+  color: var(--text);
+  transition-duration: 0s;
+}
 .tree-item.active {
   background: var(--bg-selected);
   color: var(--text);
@@ -320,8 +371,21 @@ html.vibrancy .app.sidebar-collapsed .tabbar {
 .tree-folder .tree-chevron + .ic {
   margin-right: 4px;
 }
-.tree-children.collapsed {
+.tree-children.collapsed:not(.folding) {
   display: none;
+}
+.tree-children.folding {
+  overflow: hidden;
+}
+/* Just created or moved here. */
+.tree-item.arrived,
+.tree-folder.arrived {
+  animation: arrived 900ms ease-out;
+}
+@keyframes arrived {
+  from {
+    background: var(--accent-soft);
+  }
 }
 .tree-children {
   margin-left: 9px;
@@ -362,6 +426,13 @@ html.vibrancy .app.sidebar-collapsed .tabbar {
 body.tree-dragging,
 body.tree-dragging * {
   cursor: grabbing !important;
+}
+body.tree-no-drop,
+body.tree-no-drop * {
+  cursor: not-allowed !important;
+}
+body.tree-no-drop .tree-ghost {
+  color: var(--text-faint);
 }
 #panel-files .dragging {
   opacity: 0.45;
@@ -416,6 +487,10 @@ body.tree-dragging * {
   animation: pop-in var(--dur-fast) var(--ease-out);
   outline: none;
 }
+.menu.leaving,
+.tpl-picker.leaving {
+  animation: pop-out var(--dur-exit) var(--ease-in) forwards;
+}
 .menu-item {
   display: flex;
   align-items: center;
@@ -442,6 +517,9 @@ body.tree-dragging * {
 .menu-item:hover,
 .menu-item:focus-visible {
   background: var(--bg-hover);
+}
+.menu-item:active {
+  background: var(--bg-selected);
 }
 .menu-item.danger,
 .menu-item.danger .ic {
@@ -508,6 +586,9 @@ body.tree-dragging * {
 }
 .empty-tab-link:hover {
   background: var(--accent-soft);
+}
+.empty-tab-link:active {
+  scale: var(--press);
 }
 
 
@@ -610,6 +691,12 @@ body.tree-dragging * {
 }
 .start-item:hover {
   background: var(--bg-hover);
+}
+.start-item:active {
+  background: var(--bg-selected);
+}
+.start-item.busy .ic {
+  animation: pulse 1s ease-in-out infinite;
 }
 .start-item .ic {
   flex-shrink: 0;
@@ -724,7 +811,8 @@ body.tree-dragging * {
   border-radius: var(--radius-lg);
   background: var(--bg-popover);
   box-shadow: var(--shadow-pop);
-  animation: fade-in var(--dur-fast) var(--ease-out);
+  transform-origin: 0 0;
+  animation: pop-in var(--dur-fast) var(--ease-out);
 }
 .tpl-picker-head {
   display: flex;
@@ -754,9 +842,17 @@ body.tree-dragging * {
   background: none;
   color: var(--text);
   text-align: left;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    scale var(--dur) var(--ease-out);
 }
 .tpl-card:hover {
   background: var(--bg-hover);
+}
+.tpl-card:active {
+  scale: var(--press);
+  transition-duration: 0s;
 }
 .tpl-card[aria-selected='true'] {
   border-color: var(--accent);
@@ -857,10 +953,17 @@ body.tree-dragging * {
 .status-bar > span:empty {
   display: none;
 }
-.status-save {
+.status-save,
+.status-note {
   transition: opacity 600ms var(--ease-out);
 }
-.status-save.faded {
+/* Back at once, gone slowly. */
+.status-save:not(.faded),
+.status-note:not(.faded) {
+  transition: none;
+}
+.status-save.faded,
+.status-note.faded {
   opacity: 0;
 }
 .status-typst {
@@ -912,7 +1015,7 @@ body.tree-dragging * {
   animation: toast-in var(--dur) var(--ease-out);
 }
 .toast.leaving {
-  animation: toast-out var(--dur-fast) ease-in forwards;
+  animation: toast-out var(--dur-fast) var(--ease-in) forwards;
 }
 .toast-icon {
   margin-top: 1px;
@@ -922,6 +1025,11 @@ body.tree-dragging * {
 }
 .toast-error .toast-icon {
   color: var(--danger);
+}
+.toast-action {
+  flex-shrink: 0;
+  align-self: center;
+  color: var(--accent-text);
 }
 .toast-body {
   flex: 1;
@@ -955,6 +1063,17 @@ body.tree-dragging * {
 .dialog::backdrop {
   background: var(--overlay);
   animation: fade-in var(--dur) var(--ease-out);
+}
+/* Closed, and fading where it was (dismissDialog in src/app/ui.ts). The shadow
+ * stands in for the backdrop, which only open dialogs have. */
+.dialog.leaving:not([open]) {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  margin: auto;
+  box-shadow: 0 0 0 200vmax var(--overlay);
+  animation: pop-out var(--dur-exit) var(--ease-in) forwards;
 }
 .dialog-title {
   margin: 0 0 var(--space-2);
@@ -1032,6 +1151,21 @@ body.tree-dragging * {
     opacity: 0;
     transform: scale(0.98) translateY(4px);
   }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+/* On its way out: see leave() in src/app/dom.ts. */
+.leaving {
+  pointer-events: none !important;
 }
 @keyframes toast-in {
   from {
