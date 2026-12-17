@@ -39,6 +39,7 @@ h1, h2 { font-family: Saint, 'Times New Roman', serif; font-weight: 400; }
 
 .cover { container-type: inline-size; padding: 76px var(--gap) 0; }
 .wordmark { font-size: 35cqw; line-height: 0.9; text-align: center; white-space: nowrap; }
+[data-letter] { display: inline-block; }
 
 /* One feature to a screen. Each has its own ground and layout; --w is how wide
    the window can be while all of it still fits on the screen. */
@@ -109,12 +110,27 @@ footer { width: min(1400px, 100% - 2 * var(--gap)); display: flex; flex-wrap: wr
 /* Motion. Only opacity and transform, which the compositor runs by itself, and
    nothing waits for a script: motion.js adds .below to what starts off screen. */
 @media (prefers-reduced-motion: no-preference) {
-  .wordmark { animation: rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+  /* The letters of the name come into focus, out of order. Animating a blur
+     would blur every letter again on each frame, so each has two copies that
+     are blurred once, as shadows, and these fade into the sharp one. */
+  [data-letter] { position: relative; animation: settle 1.2s cubic-bezier(0.22, 0.61, 0.36, 1) var(--wait, 0s) backwards; }
+  [data-letter]::before, [data-letter]::after { content: attr(data-letter); position: absolute; inset: 0; color: transparent; opacity: 0; pointer-events: none; }
+  [data-letter]::before { text-shadow: 0 0 0.075em var(--cream); animation: far 1.2s linear var(--wait, 0s); }
+  [data-letter]::after { text-shadow: 0 0 0.025em var(--cream); animation: near 1.2s linear var(--wait, 0s); }
+  [data-letter] > span { display: block; animation: sharp 1.2s linear var(--wait, 0s) backwards; }
+  [data-letter]:nth-child(1) { --wait: 0.14s; }
+  [data-letter]:nth-child(2) { --wait: 0.35s; }
+  [data-letter]:nth-child(3) { --wait: 0.07s; }
+  [data-letter]:nth-child(5) { --wait: 0.28s; }
+  [data-letter]:nth-child(6) { --wait: 0.21s; }
   [data-reveal] { transition: opacity 0.45s ease-out, transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1); }
   .below { opacity: 0; transform: translateY(24px); }
   @supports (animation-timeline: view()) {
     .fresco img { animation: drift linear both; animation-timeline: scroll(); animation-range: 0 120vh; }
   }
 }
-@keyframes rise { from { transform: translateY(16px); } }
+@keyframes settle { from { transform: scale(1.15); } }
+@keyframes far { 18% { opacity: 0.6; } 45%, to { opacity: 0; } }
+@keyframes near { 10% { opacity: 0; } 38% { opacity: 0.8; } 75%, to { opacity: 0; } }
+@keyframes sharp { from, 25% { opacity: 0; } 70% { opacity: 1; } }
 @keyframes drift { to { transform: translateY(8%); } }
