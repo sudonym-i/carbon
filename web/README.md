@@ -34,6 +34,7 @@ listed in `swaps.ts`:
 | Path | Role |
 | --- | --- |
 | `swaps.ts` | Which modules are replaced |
+| `parity.json` | What `pnpm check:web` compares with: intended differences, and the code last found in step |
 | `main.ts` | Entry point: starts `src/main.ts`, adds what only a browser needs |
 | `app/` | Stand-ins for app modules: `platform.ts`, `vaults.ts`, `start.ts` |
 | `tauri/` | Stand-ins for the `@tauri-apps/*` packages |
@@ -46,3 +47,17 @@ To leave something out of the web version, add a constant to
 starts using another Tauri command or package, the web version needs a stand-in
 for it, or a constant that hides the feature: commands it does not know fail
 with “Not available in the web version”.
+
+## Keeping in step with the desktop app
+
+```bash
+pnpm check:web            # exits 1 and says which side is ahead
+pnpm check:web --live     # also whether the deployed site is this code
+pnpm check:web --accept   # record changed code as in step, after comparing it
+```
+
+It reports native commands, events, packages and policy that only one side has,
+and code written once for each side of which only one changed. Differences that
+are meant to be there go in `parity.json` under `differences`, with the reason.
+It does not run either app, so it cannot tell whether a stand-in *behaves* like
+the original: that is what `pnpm test:web` is for.

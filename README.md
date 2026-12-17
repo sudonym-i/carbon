@@ -183,6 +183,7 @@ pnpm app            # run the desktop app with hot reload (Vite + Tauri)
 | `pnpm test:all` | Every test suite (see [CONTRIBUTING.md](CONTRIBUTING.md#testing)) |
 | `pnpm perf` | Performance measurements against `perf/budgets.json` |
 | `pnpm check:typst` | Compile every reference example, symbol, settings field and template with the bundled Typst compiler (0.14) |
+| `pnpm check:web` | Check whether the desktop app and the web version have drifted apart; `--live` also checks the deployed site |
 | `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored` | Python environment test; needs Python 3 and network access |
 
 The Typst compiler WASM is about 28 MB (11 MB gzipped); the rest of the app,
@@ -228,6 +229,7 @@ of the desktop app.
 | `src-tauri/kernel/carbon_kernel.py` | Python side of the cell kernel (JSON lines over stdio) |
 | `web/` | The web version: what it replaces, its tests and hosting |
 | `scripts/check-typst.mjs` | The `pnpm check:typst` script |
+| `scripts/web-parity.mjs` | The `pnpm check:web` script |
 | `scripts/app-assets.mjs` | Packs the Typst compiler for a release build (run by `pnpm app:build`) |
 | `tests/`, `e2e/` | Unit, integration, Typst and performance tests; Playwright E2E tests |
 | `tests/support/fakeTauri/` | Fake Tauri backend used by integration and E2E tests |

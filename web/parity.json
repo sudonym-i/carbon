@@ -1,0 +1,66 @@
+{
+  "differences": {
+    "command boot": "The web version opens its one folder by itself (web/app/vaults.ts)",
+    "command take_opened_paths": "Browsers hand over no files from Finder",
+    "event open-paths": "Browsers hand over no files from Finder",
+    "command open_folder": "No file manager on the web (HAS_FILE_MANAGER)",
+    "command python_check": "Python cells do not run on the web (HAS_PYTHON)",
+    "command pip_run": "Python cells do not run on the web (HAS_PYTHON)",
+    "command pip_list": "Python cells do not run on the web (HAS_PYTHON)",
+    "command kernel_start": "Python cells do not run on the web (HAS_PYTHON)",
+    "command kernel_exec": "Python cells do not run on the web (HAS_PYTHON)",
+    "command kernel_input": "Python cells do not run on the web (HAS_PYTHON)",
+    "command kernel_interrupt": "Python cells do not run on the web (HAS_PYTHON)",
+    "command kernel_shutdown": "Python cells do not run on the web (HAS_PYTHON)",
+    "command kernel_shutdown_all": "Python cells do not run on the web (HAS_PYTHON)",
+    "event pip-output": "Python cells do not run on the web (HAS_PYTHON)",
+    "event kernel-output": "Python cells do not run on the web (HAS_PYTHON)",
+    "event kernel-input": "Python cells do not run on the web (HAS_PYTHON)",
+    "event kernel-exit": "Python cells do not run on the web (HAS_PYTHON)",
+    "policy connect-src ipc:": "Reaches Tauri's native side",
+    "policy connect-src http://ipc.localhost": "Reaches Tauri's native side",
+    "policy connect-src compiler:": "The desktop app unpacks the Typst compiler natively (src-tauri/src/compiler.rs)",
+    "policy connect-src http://compiler.localhost": "The desktop app unpacks the Typst compiler natively (src-tauri/src/compiler.rs)",
+    "policy frame-ancestors 'none'": "Only matters for a page on a public site",
+    "policy base-uri 'none'": "Only matters for a page on a public site",
+    "policy form-action 'none'": "Only matters for a page on a public site"
+  },
+  "counterparts": [
+    {
+      "desktop": [
+        "src-tauri/src/scan.rs",
+        "src-tauri/src/watch.rs",
+        "src-tauri/src/trash_bin.rs"
+      ],
+      "web": [
+        "web/files/store.ts"
+      ]
+    },
+    {
+      "desktop": [],
+      "web": [
+        "web/main.ts"
+      ]
+    },
+    {
+      "desktop": [],
+      "web": [
+        "web/web.css"
+      ]
+    }
+  ],
+  "reviewed": {
+    "src-tauri/src/scan.rs": "0fa450ffb8539e68c769187d4fc5cdb096cca1e6",
+    "src-tauri/src/trash_bin.rs": "e44aa062f9f2b8441507d2bc708036daa88669f6",
+    "src-tauri/src/watch.rs": "aaf5bd7bb64630f2d2144c1b3c3809a358faf342",
+    "src/app/start.ts": "b2640f533a27781e232bb0f416137cfe4dd3312e",
+    "src/app/vaults.ts": "47930308f4515efd362c420f266cedaa984106dc",
+    "src/platform.ts": "e042ce06b4d4270398eb8c2454e6eecb717912bd",
+    "web/app/platform.ts": "1021d3db6b57d568c4e0aeabf5038a598f500e60",
+    "web/app/start.ts": "b2d19ffdda03f1674186a26d9bc11554b27cddd4",
+    "web/app/vaults.ts": "2bbfe1b37790354d73c77d8b387dccb99b2c6fc8",
+    "web/files/store.ts": "d256aaf123fc28ad1db81cc3cd98d240f6c076d3",
+    "web/main.ts": "e0327c5cbd3b5254cbe7201dcb1da628d7f8baab",
+    "web/web.css": "7a52bba1b6f2c4eb028c5aa47391021de3f565c4"
+  }
+}

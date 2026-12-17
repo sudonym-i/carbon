@@ -20,6 +20,7 @@
     "web:build": "tsc --noEmit -p web && vite build -c web/vite.config.ts",
     "web:deploy": "pnpm web:build && fly deploy web --ha=false",
     "check:typst": "node scripts/check-typst.mjs",
+    "check:web": "node scripts/web-parity.mjs",
     "tauri": "tauri",
     "app": "tauri dev",
     "app:build": "tauri build",
