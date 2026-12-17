@@ -106,18 +106,30 @@ async function dependencies(archive: Uint8Array): Promise<[string, string][]> {
   }
 }
 
+/** Waits before trying again, in ms. Short, as the note's preview waits too. */
+const RETRY_AFTER = [300, 1000];
+
+/** Read an archive from the registry. One dropped connection or busy server must not make a package “not found”. */
+async function fetchArchive(key: string): Promise<Uint8Array | undefined> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await fetch(`${REGISTRY}${key}.tar.gz`);
+      if (res.ok) return new Uint8Array(await res.arrayBuffer());
+      if (res.status < 500 && res.status !== 429) return undefined; // no such package
+    } catch {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return undefined;
+    }
+    if (attempt === RETRY_AFTER.length) return undefined;
+    await new Promise((r) => setTimeout(r, RETRY_AFTER[attempt]));
+  }
+}
+
 async function download(key: string): Promise<Uint8Array | undefined> {
   const stored = await idbGet(key);
   if (stored) return stored;
-  try {
-    const res = await fetch(`${REGISTRY}${key}.tar.gz`);
-    if (!res.ok) return undefined;
-    const data = new Uint8Array(await res.arrayBuffer());
-    idbPut(key, data);
-    return data;
-  } catch {
-    return undefined;
-  }
+  const data = await fetchArchive(key);
+  if (data) idbPut(key, data);
+  return data;
 }
 
 /** Make a package and everything it imports available in memory. */

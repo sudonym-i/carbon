@@ -61,6 +61,26 @@ describe('prefetchPackages', () => {
     await expect(pkgs.prefetchPackages('@preview/other:1.0.0')).resolves.toBeUndefined();
   });
 
+  it('tries again after a dropped connection or a server error, also for dependencies', async () => {
+    registry['a-1.0.0'] = await tarGz({ 'lib.typ': '#import "@preview/b:2.0.0": *' });
+    registry['b-2.0.0'] = await tarGz({ 'lib.typ': '' });
+    const real = fetchMock.getMockImplementation() as (url: string) => Promise<Response>;
+    const failures = [() => Promise.reject(new TypeError('reset')), () => Promise.resolve(new Response('', { status: 503 }))];
+    fetchMock.mockImplementation((url: string) => (url.includes('/b-') && failures.shift()?.()) || real(url));
+    await pkgs.prefetchPackages('@preview/a:1.0.0');
+    expect(await pkgs.cachedPackages()).toEqual(['b-2.0.0', 'a-1.0.0']);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('does not try again for a package that does not exist, or when offline', async () => {
+    await pkgs.prefetchPackages('@preview/nope:1.0.0');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    vi.stubGlobal('navigator', { onLine: false });
+    fetchMock.mockRejectedValue(new TypeError('offline'));
+    await pkgs.prefetchPackages('@preview/other:1.0.0');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('a corrupt archive is kept but yields no dependencies', async () => {
     registry['bad-1.0.0'] = new Uint8Array([1, 2, 3]);
     await pkgs.prefetchPackages('@preview/bad:1.0.0');
