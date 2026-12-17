@@ -52,19 +52,24 @@ class _Run:
 
     def __init__(self, rid):
         self.id = rid
-        self.outputs = []
+        # Text is kept as the pieces it was written in: adding each one to a
+        # growing string would copy everything printed so far, every time.
+        self._outputs = []
 
     def text(self, kind, text):
         if not text:
             return
-        last = self.outputs[-1] if self.outputs else None
+        last = self._outputs[-1] if self._outputs else None
         if last and last["kind"] == kind:
-            last["text"] += text
+            last["text"].append(text)
         else:
-            self.outputs.append({"kind": kind, "text": text})
+            self._outputs.append({"kind": kind, "text": [text]})
 
     def add(self, out):
-        self.outputs.append(out)
+        self._outputs.append(out)
+
+    def outputs(self):
+        return [{**o, "text": "".join(o["text"])} if "text" in o else o for o in self._outputs]
 
 
 _run = None
@@ -294,7 +299,7 @@ def _handle(msg):
         ok = False
         _run.text("error", _format_error(e))
     run, _run = _run, None
-    _send({"type": "done", "id": run.id, "ok": ok, "count": _count, "outputs": run.outputs})
+    _send({"type": "done", "id": run.id, "ok": ok, "count": _count, "outputs": run.outputs()})
 
 
 def main():

@@ -6,15 +6,19 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{channel, Sender};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::{json, Value};
+use tauri::async_runtime::{self, Sender};
 use tauri::{Emitter, Manager};
 
 const SCRIPT: &str = include_str!("../kernel/carbon_kernel.py");
 
+/// Who waits for each run. Every sender gets one message at most, so there is
+/// always room for it.
 type Pending = Arc<Mutex<HashMap<String, Sender<Value>>>>;
 
 struct Kernel {
@@ -38,13 +42,15 @@ pub struct Kernels(Mutex<HashMap<String, Kernel>>);
 
 impl Kernels {
   pub fn shutdown_all(&self) {
-    self.0.lock().unwrap().clear();
+    // Stopping them takes a moment: let go of the lock first.
+    let stopped = std::mem::take(&mut *self.0.lock().unwrap());
+    drop(stopped);
   }
 }
 
 fn fail_all(pending: &Pending, msg: &str) {
   for (id, tx) in pending.lock().unwrap().drain() {
-    let _ = tx.send(json!({ "type": "done", "id": id, "ok": false, "count": 0, "outputs": [{ "kind": "error", "text": format!("{msg}\n") }] }));
+    let _ = tx.try_send(json!({ "type": "done", "id": id, "ok": false, "count": 0, "outputs": [{ "kind": "error", "text": format!("{msg}\n") }] }));
   }
 }
 
@@ -158,7 +164,77 @@ fn script_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
   Ok(path)
 }
 
+// ---------------------------------------------------------------- output
+
+/// Longest a piece of output waits for more to go with it: about one frame.
+const STREAM_INTERVAL: Duration = Duration::from_millis(16);
+/// How much of the end of a running cell's output the note shows (`MAX_STREAM`
+/// in src/python/status.ts).
+const STREAM_SHOWN: usize = 20_000;
+
+/// Output of one run on its way to the note.
+struct Stream {
+  run: String,
+  text: String,
+}
+
+impl Stream {
+  fn add(&mut self, more: &str) {
+    self.text.push_str(more);
+    // Well past what is shown, so this rarely has to move the text.
+    if self.text.len() > 16 * STREAM_SHOWN {
+      let cut = self.text.char_indices().rev().nth(STREAM_SHOWN - 1).map_or(0, |(i, _)| i);
+      self.text.drain(..cut);
+    }
+  }
+}
+
+/// Pass a kernel's messages on in order, until it exits. Each message to the
+/// web view runs a script there and `print` alone writes twice, so output that
+/// comes in quick succession goes out together. The first piece after a pause
+/// is not held back, and whatever is held goes before any other message.
+fn forward(messages: Receiver<Value>, mut stream: impl FnMut(Stream), mut other: impl FnMut(Value)) {
+  let mut held: Option<Stream> = None;
+  let mut sent: Option<Instant> = None;
+  loop {
+    let next = match (&held, sent) {
+      (Some(_), Some(at)) => messages.recv_timeout(STREAM_INTERVAL.saturating_sub(at.elapsed())),
+      _ => messages.recv().map_err(|_| RecvTimeoutError::Disconnected),
+    };
+    let is_stream = matches!(&next, Ok(m) if m["type"] == "stream");
+    if let (true, Ok(m)) = (is_stream, &next) {
+      let (run, text) = (m["id"].as_str().unwrap_or(""), m["text"].as_str().unwrap_or(""));
+      match &mut held {
+        Some(h) if h.run == run => h.add(text),
+        _ => {
+          if let Some(h) = held.take() {
+            stream(h);
+          }
+          held = Some(Stream { run: run.into(), text: text.into() });
+        }
+      }
+    }
+    if !is_stream || sent.is_none_or(|at| at.elapsed() >= STREAM_INTERVAL) {
+      if let Some(h) = held.take() {
+        stream(h);
+        sent = Some(Instant::now());
+      }
+    }
+    match next {
+      Ok(m) if !is_stream => other(m),
+      Err(RecvTimeoutError::Disconnected) => return,
+      _ => {}
+    }
+  }
+}
+
 // ---------------------------------------------------------------- commands
+
+/// Run something slow where it may block. An `(async)` command must not: it
+/// holds one of the few threads all other commands (saving, reading) share.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+  async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
+}
 
 #[derive(Serialize)]
 pub struct PythonInfo {
@@ -172,10 +248,13 @@ pub struct PythonInfo {
 }
 
 /// Which interpreter cells would use, its version, and whether matplotlib is installed.
-#[tauri::command(async)]
-pub fn python_check(python: String, root: String) -> Result<PythonInfo, String> {
-  let root = Path::new(&root);
-  let path = resolve_python(&python, root)?;
+#[tauri::command]
+pub async fn python_check(python: String, root: String) -> Result<PythonInfo, String> {
+  blocking(move || check(&python, Path::new(&root))).await
+}
+
+fn check(python: &str, root: &Path) -> Result<PythonInfo, String> {
+  let path = resolve_python(python, root)?;
   let out = Command::new(&path)
     .args(["-c", "import sys, importlib.util as u; print(sys.version.split()[0]); print(bool(u.find_spec('matplotlib')))"])
     .output()
@@ -277,9 +356,9 @@ fn install_target(log: Log, python: &str, root: &Path) -> Result<PathBuf, String
 
 /// `pip install` (or uninstall) into the folder's environment. `args` are pip
 /// arguments as typed, e.g. `["numpy", "pandas==2.2"]` or `["-r", "requirements.txt"]`.
-#[tauri::command(async)]
-pub fn pip_run(app: tauri::AppHandle, python: String, root: String, args: Vec<String>, uninstall: bool) -> Result<(), String> {
-  pip(&pip_log(&app), &python, Path::new(&root), &args, uninstall)
+#[tauri::command]
+pub async fn pip_run(app: tauri::AppHandle, python: String, root: String, args: Vec<String>, uninstall: bool) -> Result<(), String> {
+  blocking(move || pip(&pip_log(&app), &python, Path::new(&root), &args, uninstall)).await
 }
 
 fn pip(log: Log, python: &str, root: &Path, args: &[String], uninstall: bool) -> Result<(), String> {
@@ -303,9 +382,9 @@ pub struct Package {
 }
 
 /// Packages installed in the interpreter cells use.
-#[tauri::command(async)]
-pub fn pip_list(python: String, root: String) -> Result<Vec<Package>, String> {
-  list_packages(&python, Path::new(&root))
+#[tauri::command]
+pub async fn pip_list(python: String, root: String) -> Result<Vec<Package>, String> {
+  blocking(move || list_packages(&python, Path::new(&root))).await
 }
 
 fn list_packages(python: &str, root: &Path) -> Result<Vec<Package>, String> {
@@ -324,24 +403,29 @@ fn list_packages(python: &str, root: &Path) -> Result<Vec<Package>, String> {
 
 /// Start the kernel for `id` (a note), unless one is already running with the
 /// same interpreter and folder. Returns the interpreter's version.
-#[tauri::command(async)]
-pub fn kernel_start(app: tauri::AppHandle, kernels: tauri::State<Kernels>, id: String, python: String, cwd: String, root: String) -> Result<String, String> {
-  let cwd = PathBuf::from(cwd);
-  let python = resolve_python(&python, Path::new(&root))?;
-  {
+#[tauri::command]
+pub async fn kernel_start(app: tauri::AppHandle, id: String, python: String, cwd: String, root: String) -> Result<String, String> {
+  blocking(move || start(&app, id, &python, PathBuf::from(cwd), Path::new(&root))).await
+}
+
+fn start(app: &tauri::AppHandle, id: String, python: &str, cwd: PathBuf, root: &Path) -> Result<String, String> {
+  let kernels = app.state::<Kernels>();
+  let python = resolve_python(python, root)?;
+  let replaced = {
     let mut map = kernels.0.lock().unwrap();
     if let Some(k) = map.get_mut(&id) {
       let alive = matches!(k.child.try_wait(), Ok(None));
       if alive && k.python == python && k.cwd == cwd {
         return Ok(String::new());
       }
-      map.remove(&id);
     }
-  }
+    map.remove(&id)
+  };
+  drop(replaced);
 
   let mut child = Command::new(&python)
     .arg("-u")
-    .arg(script_path(&app)?)
+    .arg(script_path(app)?)
     .current_dir(&cwd)
     .env("PYTHONIOENCODING", "utf-8")
     .stdin(Stdio::piped())
@@ -367,32 +451,36 @@ pub fn kernel_start(app: tauri::AppHandle, kernels: tauri::State<Kernels>, id: S
   }
   let version = ready["version"].as_str().unwrap_or("").to_string();
 
+  let (tx, messages) = channel::<Value>();
+  std::thread::spawn(move || {
+    for line in reader.lines().map_while(Result::ok) {
+      if let Ok(msg) = serde_json::from_str(&line) {
+        let _ = tx.send(msg);
+      }
+    }
+  });
   {
     let pending = pending.clone();
     let app = app.clone();
     let id = id.clone();
     std::thread::spawn(move || {
-      for line in reader.lines() {
-        let Ok(line) = line else { break };
-        let Ok(mut msg) = serde_json::from_str::<Value>(&line) else { continue };
-        match msg["type"].as_str() {
-          Some("stream") => {
-            msg["kernel"] = json!(id);
-            let _ = app.emit("kernel-output", msg);
-          }
-          Some("input") => {
-            msg["kernel"] = json!(id);
-            let _ = app.emit("kernel-input", msg);
-          }
-          Some("done") => {
-            let rid = msg["id"].as_str().unwrap_or("").to_string();
-            if let Some(tx) = pending.lock().unwrap().remove(&rid) {
-              let _ = tx.send(msg);
-            }
-          }
-          _ => {}
+      let stream = |s: Stream| {
+        let _ = app.emit("kernel-output", json!({ "kernel": id, "id": s.run, "text": s.text }));
+      };
+      let other = |mut msg: Value| match msg["type"].as_str() {
+        Some("input") => {
+          msg["kernel"] = json!(id);
+          let _ = app.emit("kernel-input", msg);
         }
-      }
+        Some("done") => {
+          let waiting = pending.lock().unwrap().remove(msg["id"].as_str().unwrap_or(""));
+          if let Some(tx) = waiting {
+            let _ = tx.try_send(msg);
+          }
+        }
+        _ => {}
+      };
+      forward(messages, stream, other);
       fail_all(&pending, "The Python kernel exited.");
       let _ = app.emit("kernel-exit", json!({ "kernel": id }));
     });
@@ -409,12 +497,12 @@ pub fn kernel_start(app: tauri::AppHandle, kernels: tauri::State<Kernels>, id: S
 }
 
 /// Run one cell; resolves with the `done` message once it has finished.
-#[tauri::command(async)]
-pub fn kernel_exec(kernels: tauri::State<Kernels>, id: String, run_id: String, code: String) -> Result<Value, String> {
-  let rx = {
+#[tauri::command]
+pub async fn kernel_exec(kernels: tauri::State<'_, Kernels>, id: String, run_id: String, code: String) -> Result<Value, String> {
+  let mut rx = {
     let mut map = kernels.0.lock().unwrap();
     let k = map.get_mut(&id).ok_or("The kernel is not running.")?;
-    let (tx, rx) = channel();
+    let (tx, rx) = async_runtime::channel(1);
     k.pending.lock().unwrap().insert(run_id.clone(), tx);
     let line = json!({ "id": run_id, "code": code }).to_string();
     if let Err(e) = writeln!(k.stdin, "{line}").and_then(|_| k.stdin.flush()) {
@@ -423,11 +511,12 @@ pub fn kernel_exec(kernels: tauri::State<Kernels>, id: String, run_id: String, c
     }
     rx
   };
-  rx.recv().map_err(|_| "The kernel stopped.".to_string())
+  // Cells can run for hours: wait without holding a thread.
+  rx.recv().await.ok_or_else(|| "The kernel stopped.".to_string())
 }
 
 /// Answer a cell waiting in `input()`; `None` ends its input (EOFError).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn kernel_input(kernels: tauri::State<Kernels>, id: String, value: Option<String>) -> Result<(), String> {
   let mut map = kernels.0.lock().unwrap();
   let k = map.get_mut(&id).ok_or("The kernel is not running.")?;
@@ -450,12 +539,13 @@ pub fn kernel_interrupt(kernels: tauri::State<Kernels>, id: String) -> Result<()
   Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn kernel_shutdown(kernels: tauri::State<Kernels>, id: String) {
-  kernels.0.lock().unwrap().remove(&id);
+  let stopped = kernels.0.lock().unwrap().remove(&id);
+  drop(stopped); // after the lock, as stopping it takes a moment
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn kernel_shutdown_all(kernels: tauri::State<Kernels>) {
   kernels.shutdown_all();
 }
@@ -577,18 +667,101 @@ mod tests {
   #[test]
   fn fail_all_answers_every_pending_run() {
     let pending: Pending = Arc::default();
-    let (tx1, rx1) = channel();
-    let (tx2, rx2) = channel();
+    let (tx1, rx1) = async_runtime::channel(1);
+    let (tx2, rx2) = async_runtime::channel(1);
     pending.lock().unwrap().insert("a".into(), tx1);
     pending.lock().unwrap().insert("b".into(), tx2);
     fail_all(&pending, "The kernel was stopped.");
-    for (rx, id) in [(rx1, "a"), (rx2, "b")] {
-      let msg = rx.recv().unwrap();
+    for (mut rx, id) in [(rx1, "a"), (rx2, "b")] {
+      let msg = rx.try_recv().unwrap();
       assert_eq!(msg["id"], id);
       assert_eq!(msg["ok"], false);
       assert_eq!(msg["outputs"][0]["text"], "The kernel was stopped.\n");
     }
     assert!(pending.lock().unwrap().is_empty());
+  }
+
+  /// What `forward` passes on for `messages`, sent with the given pauses (ms) before them.
+  fn forwarded(messages: Vec<(u64, Value)>) -> Vec<String> {
+    let (tx, rx) = channel();
+    let sender = std::thread::spawn(move || {
+      for (pause, m) in messages {
+        std::thread::sleep(Duration::from_millis(pause));
+        tx.send(m).unwrap();
+      }
+    });
+    let out = std::cell::RefCell::new(Vec::new());
+    forward(
+      rx,
+      |s| out.borrow_mut().push(format!("{}:{}", s.run, s.text)),
+      |m| out.borrow_mut().push(m["type"].as_str().unwrap().to_string()),
+    );
+    sender.join().unwrap();
+    out.into_inner()
+  }
+
+  fn text(run: &str, text: &str) -> Value {
+    json!({ "type": "stream", "id": run, "name": "stdout", "text": text })
+  }
+
+  #[test]
+  fn output_in_quick_succession_goes_out_together() {
+    let n = 20_000;
+    let mut messages: Vec<_> = (0..n).map(|i| (0, text("a", &format!("{i} ")))).collect();
+    messages.push((0, json!({ "type": "done", "id": "a" })));
+    let out = forwarded(messages);
+    assert_eq!(out[0], "a:0 ", "the first piece is not held back");
+    assert!(out.len() < n / 20, "{} messages", out.len());
+    assert_eq!(out.last().unwrap(), "done");
+  }
+
+  #[test]
+  fn held_output_goes_before_anything_else_and_keeps_its_order() {
+    let messages = vec![
+      (0, text("a", "1")),
+      (0, text("a", "2")),
+      (0, json!({ "type": "input", "id": "a" })),
+      (0, text("a", "3")),
+      (0, text("b", "4")),
+      (0, json!({ "type": "done", "id": "b" })),
+      (0, text("b", "5")), // then the kernel exits
+    ];
+    let out = forwarded(messages);
+    let all = out.join(" ");
+    let shown: String = out.iter().filter_map(|m| m.split_once(':')).map(|(_, t)| t).collect();
+    assert_eq!(shown, "12345");
+    assert!(all.find('2') < all.find("input") && all.find("input") < all.find('3'), "{all}");
+    assert!(all.find('4') < all.find("done") && all.find("done") < all.find('5'), "{all}");
+  }
+
+  #[test]
+  fn output_after_a_pause_is_not_held_until_more_comes() {
+    let start = Instant::now();
+    let (tx, rx) = channel();
+    let seen = std::thread::spawn(move || {
+      let mut at = Vec::new();
+      forward(rx, |_| at.push(start.elapsed()), |_| {});
+      at
+    });
+    tx.send(text("a", "one")).unwrap();
+    tx.send(text("a", "two")).unwrap();
+    std::thread::sleep(Duration::from_millis(600));
+    drop(tx);
+    let at = seen.join().unwrap();
+    assert!(at.iter().all(|t| *t < Duration::from_millis(400)), "{at:?}");
+  }
+
+  #[test]
+  fn a_long_stream_keeps_the_end_that_is_shown() {
+    let mut s = Stream { run: "a".into(), text: String::new() };
+    let mut all = String::new();
+    for i in 0..60_000 {
+      let piece = format!("{i} é🙂");
+      s.add(&piece);
+      all.push_str(&piece);
+    }
+    assert!(all.ends_with(&s.text));
+    assert!(s.text.chars().count() >= STREAM_SHOWN && s.text.len() <= 16 * STREAM_SHOWN);
   }
 
   #[test]
