@@ -28,6 +28,7 @@ notify = { version = "8", features = ["serde"] }
 tauri-plugin-dialog = "2.8.4"
 tauri-plugin-opener = "2.7.3"
 tauri-plugin-persisted-scope = "2.4.3"
+tauri-plugin-window-state = "2.5.0"
 trash = "5.4.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]

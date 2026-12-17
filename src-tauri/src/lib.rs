@@ -13,6 +13,7 @@ use std::sync::Mutex;
 use tauri::{Emitter, Manager};
 use tauri_plugin_fs::FsExt;
 use tauri_plugin_opener::OpenerExt;
+use tauri_plugin_window_state::StateFlags;
 
 #[cfg(target_os = "macos")]
 #[global_allocator]
@@ -106,6 +107,12 @@ pub fn run() {
     .plugin(tauri_plugin_fs::init())
     // After fs: restores the folders the user granted in earlier sessions.
     .plugin(tauri_plugin_persisted_scope::init())
+    // Reopens the window at the size and place it had when Carbon last quit.
+    .plugin(
+      tauri_plugin_window_state::Builder::default()
+        .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED | StateFlags::FULLSCREEN)
+        .build(),
+    )
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_opener::init())
     .register_asynchronous_uri_scheme_protocol("compiler", compiler::serve)
@@ -128,6 +135,10 @@ pub fn run() {
       kernel::kernel_shutdown_all
     ])
     .setup(|app| {
+      // Created hidden, so it first appears at the size it had last time.
+      if let Some(window) = app.get_webview_window("main") {
+        window.show()?;
+      }
       if cfg!(debug_assertions) {
         app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;
       }
