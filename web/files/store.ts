@@ -132,15 +132,15 @@ export async function scan(root: string): Promise<{ files: string[]; folders: st
   const folders: string[] = [];
   await transact('readonly', (s) => {
     const paths = s.getAllKeys(inside(root));
-    // The folders among them, found without reading every file.
     paths.onsuccess = () => {
       for (const key of paths.result) {
         const rel = String(key).slice(root.length + 1);
         if (isHidden(rel)) continue;
-        const name = rel.slice(rel.lastIndexOf('/') + 1);
-        if (name.endsWith('.typ')) files.push(rel);
-        else if (!name.includes('.')) folders.push(rel);
-        else s.get(key).onsuccess = (e) => (e.target as IDBRequest<Entry>).result === null && folders.push(rel);
+        // The name does not tell: folders can be called `x.typ`, and files can have no extension.
+        s.get(key).onsuccess = (e) => {
+          if ((e.target as IDBRequest<Entry>).result === null) folders.push(rel);
+          else if (rel.endsWith('.typ')) files.push(rel);
+        };
       }
     };
   });

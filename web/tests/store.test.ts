@@ -16,11 +16,12 @@ describe('store', () => {
   });
 
   it('lists notes and folders but nothing hidden, like the desktop app', async () => {
-    for (const f of ['top.typ', 'a/one.typ', 'a/deep/two.typ', 'a/pic.png', '.hidden.typ', '.carbon/out/x.typ', 'node_modules/x/y.typ']) await store.write(`/scan/${f}`, bytes(''));
+    for (const f of ['top.typ', 'a/one.typ', 'a/deep/two.typ', 'a/pic.png', 'a/LICENSE', 'looks.typ/in.typ', '.hidden.typ', '.carbon/out/x.typ', 'node_modules/x/y.typ']) await store.write(`/scan/${f}`, bytes(''));
     await store.mkdir('/scan/empty');
     await store.mkdir('/scan/v1.2');
+    await store.mkdir('/scan/empty.typ');
     await store.write('/scan2/other.typ', bytes(''));
-    expect(sorted(await store.scan('/scan'))).toEqual({ files: ['a/deep/two.typ', 'a/one.typ', 'top.typ'], folders: ['a', 'a/deep', 'empty', 'v1.2'] });
+    expect(sorted(await store.scan('/scan'))).toEqual({ files: ['a/deep/two.typ', 'a/one.typ', 'looks.typ/in.typ', 'top.typ'], folders: ['a', 'a/deep', 'empty', 'empty.typ', 'looks.typ', 'v1.2'] });
   });
 
   it('moves a folder with everything in it, and nothing else', async () => {
