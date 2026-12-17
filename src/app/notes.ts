@@ -573,6 +573,14 @@ function changeKind({ type }: WatchEvent): 'content' | 'created' | 'moved' {
   return 'create' in type ? 'created' : 'moved';
 }
 
+/** The notes in the folder, for a burst of events to look up. */
+let listed = { list: files.get(), has: new Set<string>() };
+function isListed(rel: string): boolean {
+  const list = files.get();
+  if (list !== listed.list) listed = { list, has: new Set(list) };
+  return listed.has.has(rel);
+}
+
 /** Entries the file tree never shows: hidden ones (`.venv`, `.carbon`, …) and `node_modules`. */
 const unlisted = (rel: string) => rel.split('/').some((part) => part.startsWith('.') || part === 'node_modules');
 
@@ -584,7 +592,7 @@ function changesListing(v: Vault, abs: string, kind: ReturnType<typeof changeKin
   const rel = toRel(v, abs);
   if (rel === null) return kind !== 'content'; // the folder itself
   if (unlisted(rel)) return false;
-  if (files.get().includes(rel)) return kind === 'moved';
+  if (isListed(rel)) return kind === 'moved';
   return kind !== 'content' || rel.endsWith('.typ');
 }
 
@@ -605,7 +613,7 @@ async function onDiskChange(v: Vault, paths: string[], listing: boolean) {
   if ([...changed].map(invalidateAsset).some(Boolean)) refreshAssets();
   for (const rel of changed) {
     if (!states.has(rel)) continue;
-    if (!files.get().includes(rel)) {
+    if (!isListed(rel)) {
       await closeGone(rel);
       continue;
     }
@@ -616,7 +624,7 @@ async function onDiskChange(v: Vault, paths: string[], listing: boolean) {
     } catch {
       // Unreadable, or gone after all.
       if (!listing) await refreshFiles();
-      if (!files.get().includes(rel) && states.has(rel)) await closeGone(rel);
+      if (!isListed(rel) && states.has(rel)) await closeGone(rel);
       continue;
     }
     const state = states.get(rel);

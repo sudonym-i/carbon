@@ -10,9 +10,10 @@ import { remove } from '@tauri-apps/plugin-fs';
 import { noteState, updateNote } from '../app/notes';
 import { current, dirOf, displayName, requireVault, store, tabs, vault, vaultKey, view } from '../app/state';
 import { animate } from '../app/dom';
+import { cellsOf } from '../editor/livePreview';
 import { toast } from '../app/ui';
 import { FileVault, parentDir } from '../vault';
-import { buildOutput, findCells, hash, imageExpr, Part, pngWidth, svgWidth, typstString } from './cells';
+import { buildOutput, hash, imageExpr, Part, pngWidth, svgWidth, typstString } from './cells';
 import { Done, execCell, interruptKernel, kernelInput, onInput, onStream, shutdownAllKernels, shutdownKernel, startKernel } from './kernel';
 import { appendStream, endRun, MAX_STREAM, runs, setCellRunner, setPrompt, setRun } from './status';
 
@@ -108,14 +109,14 @@ async function writeOutput(path: string, id: string, done: Done) {
   const before = noteState(path);
   const run = before && runFor(before, id);
   if (!before || !run) return;
-  const cell = findCells(before.doc.toString()).find((c) => c.from === run.pos);
+  const cell = cellsOf(before).find((c) => c.from === run.pos);
   if (!cell) return;
   const region = buildOutput(cell.hash, done.count, await toParts(path, cell.hash, done.outputs));
   let at = -1;
   updateNote(path, (state) => {
     // Find the cell again: the note may have changed while images were saved.
     const r = runFor(state, id);
-    const c = r && findCells(state.doc.toString()).find((x) => x.from === r.pos);
+    const c = r && cellsOf(state).find((x) => x.from === r.pos);
     if (!c) return null;
     const from = c.to;
     const to = c.output?.to ?? c.to;
@@ -135,7 +136,7 @@ async function runCell(view: EditorView, pos: number, stopOnError = false): Prom
   const path = current.get();
   const v = vault.get();
   if (!path || !v) return false;
-  const cell = findCells(view.state.doc.toString()).find((c) => c.from === pos);
+  const cell = cellsOf(view.state).find((c) => c.from === pos);
   if (!cell) return false;
   const id = `r${++seq}`;
   const prev = queues.get(path) ?? Promise.resolve();
@@ -145,7 +146,7 @@ async function runCell(view: EditorView, pos: number, stopOnError = false): Prom
     // Run the code as it is now, not as it was when queued.
     const state = noteState(path);
     const r = state && runFor(state, id);
-    const now = r && state && findCells(state.doc.toString()).find((c) => c.from === r.pos);
+    const now = r && state && cellsOf(state).find((c) => c.from === r.pos);
     if (!now || cancelled.has(id)) return false;
     updateNote(path, () => ({ effects: setRun.of({ id, pos: r.pos, state: 'running', since: Date.now() }) }));
     const kid = kernelId(path);
@@ -191,7 +192,7 @@ async function runCell(view: EditorView, pos: number, stopOnError = false): Prom
 async function runAll(view: EditorView) {
   const path = current.get();
   if (!path) return;
-  const starts = findCells(view.state.doc.toString()).map((c) => c.from);
+  const starts = cellsOf(view.state).map((c) => c.from);
   // Queue them all at once (so they show as queued); the first error cancels the rest.
   await Promise.all(starts.map((pos) => runCell(view, pos, true)));
 }
@@ -252,7 +253,7 @@ export async function restartKernel() {
 export async function clearOutputs(view: EditorView) {
   const path = current.get();
   if (!path) return;
-  const cells = findCells(view.state.doc.toString()).filter((c) => c.output);
+  const cells = cellsOf(view.state).filter((c) => c.output);
   if (cells.length) {
     view.dispatch({
       changes: cells.map((c) => ({ from: c.to, to: c.output!.to })),

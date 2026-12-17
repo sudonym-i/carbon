@@ -19,7 +19,9 @@ vi.mock('../../../src/typst/render', () => ({
 }));
 
 const { editorExtensions } = await import('../../../src/editor/setup');
-const { livePreview, livePreviewTesting: T } = await import('../../../src/editor/livePreview');
+const { cellsOf, livePreview, livePreviewTesting: T, outline } = await import('../../../src/editor/livePreview');
+const { findCells } = await import('../../../src/python/cells');
+const { parse } = await import('../../../src/typst/parse');
 const { setRun, endRun, appendStream } = await import('../../../src/python/status');
 
 const ext = editorExtensions(() => {});
@@ -47,6 +49,10 @@ function same(s: EditorState) {
   const inc = s.field(livePreview);
   const full = fresh(s);
   if (!RangeSet.eq([inc], [full])) expect(dump(inc, s)).toEqual(dump(full, s));
+  // The outline and cells come from the same analysis.
+  const text = s.doc.toString();
+  expect(cellsOf(s)).toEqual(findCells(text));
+  expect(outline(s).map((h) => h.pos)).toEqual(parse(text).filter((n) => n.type === 'heading').map((n) => n.from));
 }
 
 const snippets = [
