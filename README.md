@@ -15,6 +15,8 @@
 
 **Product page: https://carbon-editor.fly.dev/**
 
+**Try it in the browser: https://carbon-editor-web.fly.dev/**
+
 Carbon edits plain `.typ` files. Markup hides itself as you write and comes
 back wherever the cursor is, so you edit real Typst source while reading
 something close to the finished page. Equations and block-level Typst code

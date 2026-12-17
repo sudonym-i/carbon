@@ -10,8 +10,7 @@ pnpm test:web     # type check, unit tests, and a build in Chromium and WebKit
 pnpm web:deploy   # build and deploy to Fly
 ```
 
-The first deploy needs the Fly app to exist: `fly apps create carbon-editor-web`
-(or another name, set in `fly.toml`).
+It is deployed at https://carbon-editor-web.fly.dev/.
 
 ## How it differs
 
