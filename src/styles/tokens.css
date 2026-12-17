@@ -61,8 +61,8 @@
 }
 
 /* ------------------------------------------------------------ dark
- * Near-black with cream type, the colors of the product page (product-page/style.css),
- * and a rose accent. */
+ * The colors of the product page (product-page/style.css): near-black with cream type,
+ * cream again as the accent, and its deep red for selected text. */
 :root,
 :root[data-theme='dark'] {
   --gray-1: #070707;
@@ -78,11 +78,11 @@
   --gray-11: #d3cfc7;
   --gray-12: #f2eee6;
 
-  --accent: #e06c75;
-  --accent-hover: #e8838b;
-  --accent-text: #ec7d85;
-  --accent-soft: rgb(224 108 117 / 0.16);
-  --accent-contrast: #fff;
+  --accent: #f2eee6;
+  --accent-hover: #c1bdb5;
+  --accent-text: #f2eee6;
+  --accent-soft: rgb(242 238 230 / 0.14);
+  --accent-contrast: #070707;
   --link: #8fb4f0;
   --danger: #ec7e7e;
   --danger-soft: #3c0e0e;
@@ -92,7 +92,7 @@
 
   --bg-shell: #070707;
   --bg-popover: #141414;
-  --selection: rgb(224 108 117 / 0.28);
+  --selection: rgb(180 63 75 / 0.35);
   --search-match: rgb(219 147 0 / 0.3);
   --overlay: rgb(0 0 0 / 0.55);
   --hairline: rgb(242 238 230 / 0.13);
@@ -101,7 +101,7 @@
 }
 
 /* ------------------------------------------------------------ light
- * Neutral paper, near-black text, the same rose accent deepened for contrast. */
+ * Neutral paper, near-black text and accent: the product page's colors, inverted. */
 :root[data-theme='light'] {
   --gray-1: #fcfcfc;
   --gray-2: #f7f7f7;
@@ -116,10 +116,10 @@
   --gray-11: #4f4f4f;
   --gray-12: #111111;
 
-  --accent: #d0505c;
-  --accent-hover: #b43f4b;
-  --accent-text: #b43f4b;
-  --accent-soft: rgb(208 80 92 / 0.12);
+  --accent: #111111;
+  --accent-hover: #4f4f4f;
+  --accent-text: #111111;
+  --accent-soft: rgb(17 17 17 / 0.09);
   --accent-contrast: #fff;
   --link: #184f95;
   --danger: #c43c3c;
@@ -130,7 +130,7 @@
 
   --bg-shell: #ececec;
   --bg-popover: #fff;
-  --selection: rgb(208 80 92 / 0.2);
+  --selection: rgb(180 63 75 / 0.22);
   --search-match: rgb(255 208 20 / 0.45);
   --overlay: rgb(11 11 11 / 0.2);
   --hairline: rgb(11 11 11 / 0.1);
@@ -162,5 +162,5 @@
   --text-body: var(--gray-11);
   --text-muted: var(--gray-11);
   --text-faint: var(--gray-9);
-  --focus-ring: 0 0 0 1px var(--bg-app), 0 0 0 3px color-mix(in srgb, var(--link) 70%, transparent);
+  --focus-ring: 0 0 0 1px var(--bg-app), 0 0 0 3px color-mix(in srgb, var(--accent) 70%, transparent);
 }

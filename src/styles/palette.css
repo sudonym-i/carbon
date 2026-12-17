@@ -97,6 +97,8 @@
   background: none;
   color: var(--accent-text);
   font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .palette-hint {
   color: var(--text-faint);
