@@ -1,0 +1,15 @@
+# The product page. Deploy with `pnpm page:deploy`.
+app = "carbon-editor"
+primary_region = "iad"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "suspend"
+  auto_start_machines = true
+  # Waking a suspended machine adds one to two seconds to a visit.
+  min_machines_running = 1
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

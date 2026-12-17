@@ -13,6 +13,8 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
 </p>
 
+**Product page: https://carbon-editor.fly.dev/**
+
 Carbon edits plain `.typ` files. Markup hides itself as you write and comes
 back wherever the cursor is, so you edit real Typst source while reading
 something close to the finished page. Equations and block-level Typst code

@@ -19,9 +19,6 @@ a { color: inherit; }
 ::selection { background: oklch(0.95 0.012 85 / 0.25); }
 
 h1, h2 { font-family: Saint, 'Times New Roman', serif; font-weight: 400; }
-/* Room for Saint's tall and deep letters inside the masks that headings rise from. */
-.ln-mask { padding: 0.15em 0.12em 0.3em; margin: -0.15em -0.12em -0.3em; }
-@media (prefers-reduced-motion: no-preference) { .wait [data-ink] { visibility: hidden; } }
 
 /* navigation */
 .nav { position: absolute; z-index: 2; inset: 0 0 auto; display: flex; justify-content: center; padding: 12px var(--gap); }
@@ -35,7 +32,7 @@ h1, h2 { font-family: Saint, 'Times New Roman', serif; font-weight: 400; }
    letters and goes back into it before the app. */
 .sky { position: relative; min-height: max(100svh, 75vw); isolation: isolate; overflow: clip; }
 .fresco { position: absolute; z-index: -3; inset: 0; }
-.fresco img { width: 100%; height: 100%; scale: 1.14; object-fit: cover; object-position: 35% 30%; }
+.fresco img { width: 100%; height: 100%; object-fit: cover; object-position: 35% 30%; }
 .sky::before, .sky::after { content: ''; position: absolute; inset: 0; pointer-events: none; }
 .sky::before { z-index: -2; background: linear-gradient(var(--ground) 5%, rgb(7 7 7 / 0.36) 46%, rgb(7 7 7 / 0.32)); }
 .sky::after { z-index: -1; background: linear-gradient(transparent 58%, var(--ground) 97%); }
@@ -49,9 +46,10 @@ h1, h2 { font-family: Saint, 'Times New Roman', serif; font-weight: 400; }
 h2 { font-size: clamp(44px, 5.4vw, 84px); line-height: 1; text-wrap: balance; }
 .feature p { max-width: 540px; font-size: 18px; color: var(--soft, var(--quiet)); text-wrap: balance; }
 .feature p a { color: inherit; text-underline-offset: 3px; }
-.feature picture { width: min(100%, var(--w)); }
-.feature picture img { width: 100%; border: 1px solid var(--line); border-radius: 10px; }
-.art { position: absolute; z-index: -1; object-fit: cover; }
+.feature picture:where(:not(.art)) { width: min(100%, var(--w)); }
+.feature picture:where(:not(.art)) img { width: 100%; border: 1px solid var(--line); border-radius: 10px; }
+.art { position: absolute; z-index: -1; }
+.art img { width: 100%; height: 100%; object-fit: cover; }
 
 .speed { --w: max(760px, (100svh - 330px) * 1.6); text-align: center; }
 .speed p { max-width: 620px; }
@@ -66,9 +64,10 @@ h2 { font-size: clamp(44px, 5.4vw, 84px); line-height: 1; text-wrap: balance; }
 
 /* the drawing down the left side, with the window over its edge */
 .equations { --w: clamp(56vw, (100svh - 350px) * 1.444, 64vw); justify-items: end; padding-right: clamp(24px, 6vw, 112px); }
-.equations .art { inset: 0 auto 0 0; width: 48%; height: 100%; object-position: 50% 30%; filter: brightness(0.82); }
+.equations .art { inset: 0 auto 0 0; width: 48%; height: 100%; }
+.equations .art img { object-position: 50% 30%; }
 .equations .text { display: grid; gap: 16px; width: min(44vw, var(--w)); margin-bottom: 36px; }
-.equations picture img, .reference picture img { box-shadow: 0 30px 90px rgb(0 0 0 / 0.6); }
+.equations picture:where(:not(.art)) img, .reference picture:where(:not(.art)) img { box-shadow: 0 30px 90px rgb(0 0 0 / 0.6); }
 
 /* a close-up */
 .python { --w: min(52vw, 84svh * 0.947); background: oklch(0.24 0.004 85); grid-template-columns: auto minmax(300px, 420px); justify-content: center; align-items: center; gap: clamp(40px, 8vw, 128px); }
@@ -84,7 +83,8 @@ h2 { font-size: clamp(44px, 5.4vw, 84px); line-height: 1; text-wrap: balance; }
 
 /* the fresco once more */
 .reference { --w: max(760px, (100svh - 270px) * 1.6); --soft: var(--cream); }
-.reference .art { inset: 0; width: 100%; height: 100%; object-position: 100% 50%; }
+.reference .art { inset: 0; }
+.reference .art img { object-position: 100% 50%; }
 .reference::after { content: ''; position: absolute; z-index: -1; inset: 0; background: linear-gradient(rgb(7 7 7 / 0.8), rgb(7 7 7 / 0.72) 22%, rgb(7 7 7 / 0.42) 55%, var(--ground)); }
 .reference .text { margin-bottom: 32px; }
 
@@ -97,10 +97,24 @@ footer { width: min(1400px, 100% - 2 * var(--gap)); display: flex; flex-wrap: wr
   .feature.markup, .feature.equations { padding-inline: var(--gap); }
   .markup picture { width: max(100%, 118vw); }
   .python picture { order: 0; width: 100%; max-width: 640px; }
-  .equations .art { width: 100%; height: 36svh; object-position: 50% 24%; mask: linear-gradient(#000 60%, transparent); }
+  .equations .art { width: 100%; height: 36svh; mask: linear-gradient(#000 60%, transparent); }
+  .equations .art img { object-position: 50% 24%; }
   .equations { align-content: start; justify-items: start; padding-top: 37svh; }
-  .equations .text { width: 100%; } .equations picture { width: 100%; }
+  .equations .text { width: 100%; } .equations picture:where(:not(.art)) { width: 100%; }
   .pages .text, .reference .text { flex-direction: column; align-items: start; gap: 16px; }
   .pages p, .reference p { flex: none; }
 }
 @media (max-width: 700px) { .markup picture { width: 100%; } }
+
+/* Motion. Only opacity and transform, which the compositor runs by itself, and
+   nothing waits for a script: motion.js adds .below to what starts off screen. */
+@media (prefers-reduced-motion: no-preference) {
+  .wordmark { animation: rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+  [data-reveal] { transition: opacity 0.45s ease-out, transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .below { opacity: 0; transform: translateY(24px); }
+  @supports (animation-timeline: view()) {
+    .fresco img { animation: drift linear both; animation-timeline: scroll(); animation-range: 0 120vh; }
+  }
+}
+@keyframes rise { from { transform: translateY(16px); } }
+@keyframes drift { to { transform: translateY(8%); } }

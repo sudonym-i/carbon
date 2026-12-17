@@ -14,6 +14,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "page:build": "vite build product-page",
+    "page:deploy": "pnpm page:build && fly deploy product-page --ha=false",
     "check:typst": "node scripts/check-typst.mjs",
     "tauri": "tauri",
     "app": "tauri dev",

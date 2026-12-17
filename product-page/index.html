@@ -9,7 +9,6 @@
 <link rel="icon" href="images/favicon.png">
 <link rel="preload" href="fonts/saint.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
-<script>document.documentElement.classList.add('wait')</script>
 </head>
 <body>
 <header class="nav">
@@ -20,83 +19,94 @@
 
 <main>
   <div class="sky">
-    <div class="fresco" data-hero-image><img src="images/flight.webp" srcset="images/flight-small.webp 1000w, images/flight.webp 2200w" sizes="(max-aspect-ratio: 1/1) 175vh, 130vw" alt="" fetchpriority="high" data-parallax="6"></div>
-    <div class="cover"><h1 class="wordmark" aria-label="Carbon" data-ink>Carbon</h1></div>
+    <picture class="fresco">
+      <source type="image/avif" srcset="images/flight-small.avif 1000w, images/flight.avif 1800w" sizes="(max-aspect-ratio: 1/1) 165vh, 115vw">
+      <img src="images/flight.webp" width="1800" height="1196" alt="" fetchpriority="high">
+    </picture>
+    <div class="cover"><h1 class="wordmark" aria-label="Carbon">Carbon</h1></div>
   </div>
 
   <section class="feature speed">
     <div class="text">
-      <h2 data-split>Lightning response-time</h2>
+      <h2 data-reveal>Lightning response-time</h2>
       <p data-reveal>Carbon is a fast desktop editor for <a href="https://typst.app">Typst</a>. Letters appear the moment you type them, even in a note of 200,000 characters like this one.</p>
     </div>
     <picture data-reveal>
-      <source media="(max-width: 700px)" srcset="images/speed-small.webp" width="1200" height="1120">
-      <img src="images/speed.webp" width="2560" height="1600" loading="lazy" alt="A long note called River journal open in Carbon, with the cursor at the end of a line. The word count reads 38,300.">
+      <source type="image/avif" media="(max-width: 700px)" srcset="images/speed-small.avif" width="1200" height="1120">
+      <source type="image/avif" srcset="images/speed.avif">
+      <img src="images/speed.webp" width="2560" height="1600" loading="lazy" decoding="async" alt="A long note called River journal open in Carbon, with the cursor at the end of a line. The word count reads 38,300.">
     </picture>
   </section>
 
   <section class="feature markup">
     <div class="text">
-      <h2 data-split>Formatting without clutter</h2>
+      <h2 data-reveal>Formatting without clutter</h2>
       <p data-reveal>Bold text, lists and headings look finished as you write. Their Typst symbols show only where your cursor is.</p>
     </div>
     <picture data-reveal>
-      <source media="(max-width: 700px)" srcset="images/markup-small.webp" width="1200" height="1120">
-      <img src="images/markup.webp" width="2560" height="1600" loading="lazy" alt="A note called Planting in spring with formatted headings and lists. The cursor is in a bold phrase, so the asterisks around it are showing.">
+      <source type="image/avif" media="(max-width: 700px)" srcset="images/markup-small.avif" width="1200" height="1120">
+      <source type="image/avif" srcset="images/markup.avif">
+      <img src="images/markup.webp" width="2560" height="1600" loading="lazy" decoding="async" alt="A note called Planting in spring with formatted headings and lists. The cursor is in a bold phrase, so the asterisks around it are showing.">
     </picture>
   </section>
 
   <section class="feature equations">
-    <img class="art" src="images/study.webp" width="1000" height="1301" loading="lazy" alt="">
+    <picture class="art">
+      <source type="image/avif" srcset="images/study.avif">
+      <img src="images/study.webp" width="900" height="1170" loading="lazy" decoding="async" alt="">
+    </picture>
     <div class="text">
-      <h2 data-split>Live equations</h2>
+      <h2 data-reveal>Live equations</h2>
       <p data-reveal>Click an equation to edit its code, and watch the result update just below.</p>
     </div>
     <picture data-reveal>
-      <source media="(max-width: 700px)" srcset="images/equations-small.webp" width="1200" height="1120">
-      <img src="images/equations.webp" width="2080" height="1440" loading="lazy" alt="A note called On damping. One equation is open as Typst code, with the formatted result in a box below it.">
+      <source type="image/avif" media="(max-width: 700px)" srcset="images/equations-small.avif" width="1200" height="1120">
+      <source type="image/avif" srcset="images/equations.avif">
+      <img src="images/equations.webp" width="2080" height="1440" loading="lazy" decoding="async" alt="A note called On damping. One equation is open as Typst code, with the formatted result in a box below it.">
     </picture>
   </section>
 
   <section class="feature python">
     <div class="text">
-      <h2 data-split>Python in your notes</h2>
+      <h2 data-reveal>Python in your notes</h2>
       <p data-reveal>Press Shift and Enter to run a block of code. The output is saved in the note, right below it.</p>
     </div>
     <picture data-reveal>
-      <img src="images/python.webp" width="1440" height="1520" loading="lazy" alt="A note with a block of Python code. Its output, a small bar chart made of text, is shown directly below.">
+      <source type="image/avif" srcset="images/python.avif">
+      <img src="images/python.webp" width="1440" height="1520" loading="lazy" decoding="async" alt="A note with a block of Python code. Its output, a small bar chart made of text, is shown directly below.">
     </picture>
   </section>
 
   <section class="feature pages">
     <div class="text">
-      <h2 data-split>Print-ready pages</h2>
+      <h2 data-reveal>Print-ready pages</h2>
       <p data-reveal>See exactly how the PDF will look, choose one of seven templates, then export it.</p>
     </div>
     <picture data-reveal>
-      <source media="(max-width: 700px)" srcset="images/pages-small.webp" width="1200" height="1120">
-      <img src="images/pages.webp" width="2560" height="1600" loading="lazy" alt="The page preview of a note, with the Article template chosen.">
+      <source type="image/avif" media="(max-width: 700px)" srcset="images/pages-small.avif" width="1200" height="1120">
+      <source type="image/avif" srcset="images/pages.avif">
+      <img src="images/pages.webp" width="2560" height="1600" loading="lazy" decoding="async" alt="The page preview of a note, with the Article template chosen.">
     </picture>
   </section>
 
   <section class="feature reference">
-    <img class="art" src="images/flight.webp" srcset="images/flight-small.webp 1000w, images/flight.webp 2200w" sizes="(max-aspect-ratio: 3/2) 150vh, 100vw" loading="lazy" alt="">
+    <picture class="art">
+      <source type="image/avif" srcset="images/flight-small.avif">
+      <img src="images/flight-small.webp" width="1000" height="664" loading="lazy" decoding="async" alt="">
+    </picture>
     <div class="text">
-      <h2 data-split>Typst help, built in</h2>
+      <h2 data-reveal>Typst help, built in</h2>
       <p data-reveal>Find a symbol by its name or its LaTeX command, and click to insert it. The Typst reference is one tab away.</p>
     </div>
     <picture data-reveal>
-      <source media="(max-width: 700px)" srcset="images/reference-small.webp" width="1200" height="1120">
-      <img src="images/reference.webp" width="2560" height="1600" loading="lazy" alt="The Symbols panel open beside a note, with a search box above a grid of Greek letters.">
+      <source type="image/avif" media="(max-width: 700px)" srcset="images/reference-small.avif" width="1200" height="1120">
+      <source type="image/avif" srcset="images/reference.avif">
+      <img src="images/reference.webp" width="2560" height="1600" loading="lazy" decoding="async" alt="The Symbols panel open beside a note, with a search box above a grid of Greek letters.">
     </picture>
   </section>
 </main>
 
 <footer><p>Version 0.1, MIT licence</p><p>Built with Tauri and Typst</p></footer>
-<script src="vendor/gsap.min.js"></script>
-<script src="vendor/ScrollTrigger.min.js"></script>
-<script src="vendor/SplitText.min.js"></script>
-<script src="motion.js"></script>
-<script>document.documentElement.classList.remove('wait')</script>
+<script type="module" src="./motion.js"></script>
 </body>
 </html>
