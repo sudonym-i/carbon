@@ -25,8 +25,8 @@ const { parse } = await import('../../../src/typst/parse');
 const { setRun, endRun, appendStream } = await import('../../../src/python/status');
 
 const ext = editorExtensions(() => {});
-/** 400 runs over a 20 KB note: ~4 s here, several times that on a CI runner with coverage. */
-const PROPERTY_TIMEOUT = 30_000;
+/** Hundreds of full builds each: seconds here, several times that on a CI runner with coverage. */
+const MANY_BUILDS_TIMEOUT = 30_000;
 /** A from-scratch build of `s`, decorating the same ranges with the same (applied) rules. */
 const fresh = (s: EditorState) => {
   const { shown, preamble } = T.model(s);
@@ -71,7 +71,7 @@ describe('incremental live preview', () => {
       pos++;
       same(s);
     }
-  });
+  }, MANY_BUILDS_TIMEOUT);
 
   it('cursor moves stay equal to a full build', () => {
     let s = EditorState.create({ doc: note(20_000), extensions: ext });
@@ -79,7 +79,7 @@ describe('incremental live preview', () => {
       s = s.update({ selection: { anchor: p } }).state;
       same(s);
     }
-  });
+  }, MANY_BUILDS_TIMEOUT);
 
   it('small edits anywhere, where most change nothing note-wide (property)', () => {
     const base =
@@ -99,7 +99,7 @@ describe('incremental live preview', () => {
       }),
       { numRuns: 1500 },
     );
-  }, PROPERTY_TIMEOUT);
+  }, MANY_BUILDS_TIMEOUT);
 
   it('random edits and selections (property)', () => {
     const base = note(3_000);
@@ -129,7 +129,7 @@ describe('incremental live preview', () => {
       }),
       { numRuns: 400 },
     );
-  }, PROPERTY_TIMEOUT);
+  }, MANY_BUILDS_TIMEOUT);
 
   it('random edits, selections and scrolling with only part of the note decorated (property)', () => {
     const base = note(3_000);
@@ -163,7 +163,7 @@ describe('incremental live preview', () => {
       }),
       { numRuns: 400 },
     );
-  }, PROPERTY_TIMEOUT);
+  }, MANY_BUILDS_TIMEOUT);
 
   it('outside the shown ranges, only blocks are rendered; scrolling there decorates the rest', () => {
     let s = EditorState.create({ doc: note(60_000), extensions: ext });

@@ -63,7 +63,9 @@ test('lookup: the document makes room gradually', async ({ carbon, page }) => {
   await page.evaluate(open);
   // The document takes the room back gradually too.
   await page.waitForFunction(() => document.querySelector('.app')!.getAnimations().length === 0);
-  const seen = await frames(page, open, () => document.querySelector('.workspace')!.getBoundingClientRect().right);
+  // Long enough for a slow machine to draw a frame on the way.
+  await page.evaluate(() => document.documentElement.style.setProperty('--dur', '500ms'));
+  const seen = await frames(page, open, () => document.querySelector('.workspace')!.getBoundingClientRect().right, 1000);
   const [from, to] = [seen[0], seen.at(-1)!];
   expect(to).toBeLessThan(from);
   expect(seen.some((x) => x < from - 1 && x > to + 1)).toBe(true);
@@ -180,6 +182,8 @@ test('dialog: the answer does not wait for the fade', async ({ carbon, page }) =
   await page.keyboard.press('Enter');
   await expect(page.locator('dialog[open]')).toBeVisible();
   await page.waitForTimeout(250);
+  // Long enough for a slow machine to draw a frame of it.
+  await page.evaluate(() => document.documentElement.style.setProperty('--dur-exit', '300ms'));
   const seen = await frames(
     page,
     () => document.querySelector<HTMLElement>('dialog .btn-danger')!.click(),
@@ -187,6 +191,7 @@ test('dialog: the answer does not wait for the fade', async ({ carbon, page }) =
       const d = document.querySelector('dialog');
       return { there: !!d, open: !!d?.open, top: d ? Math.round(d.getBoundingClientRect().top) : null };
     },
+    800,
   );
   const fading = seen.filter((f) => f.there && !f.open);
   expect(fading.length).toBeGreaterThan(0);
