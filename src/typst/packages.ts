@@ -12,6 +12,8 @@
  * lookup panel only reads the list of stored packages.
  */
 
+import { requestSync } from './requestSync.ts';
+
 const REGISTRY = 'https://packages.typst.org/preview/';
 const IMPORT_RE = /@preview\/([a-z0-9][a-z0-9-]*):(\d+\.\d+\.\d+)/g;
 
@@ -149,19 +151,11 @@ export function pullSync(name: string, version: string): Uint8Array | undefined 
   const key = keyOf(name, version);
   const hit = archives.get(key);
   if (hit) return hit;
-  try {
-    const req = new XMLHttpRequest();
-    req.overrideMimeType('text/plain; charset=x-user-defined');
-    req.open('GET', `${REGISTRY}${key}.tar.gz`, false);
-    req.send(null);
-    if (req.status !== 200 || typeof req.response !== 'string') return undefined;
-    const data = Uint8Array.from(req.response as string, (c) => c.charCodeAt(0) & 0xff);
-    archives.set(key, data);
-    idbPut(key, data);
-    return data;
-  } catch {
-    return undefined;
-  }
+  const data = requestSync(`${REGISTRY}${key}.tar.gz`);
+  if (!data) return undefined;
+  archives.set(key, data);
+  idbPut(key, data);
+  return data;
 }
 
 /** Packages available offline (`name-version`), newest first. */

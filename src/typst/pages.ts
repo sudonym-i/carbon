@@ -97,18 +97,20 @@ function newDefs(svg: string, sent: Set<string>): string {
   return out;
 }
 
-/** Render the window around one spot: every page it touches comes out whole. */
-const renderAt = (session: Session, x: number, y: number) =>
+/** Render a window from one spot down to `bottom`: every page it touches comes out whole. */
+const renderAt = (session: Session, x: number, y: number, bottom = y) =>
   // `data-reuse-from` only marks differences for typst.ts's own viewer.
-  cleanSvg(session.renderSvgDiff({ window: { lo: { x, y }, hi: { x: x + 1, y: y + 1 } } })).replace(/ data-reuse-from="[^"]*"/g, '');
+  cleanSvg(session.renderSvgDiff({ window: { lo: { x, y }, hi: { x: x + 1, y: bottom + 1 } } })).replace(/ data-reuse-from="[^"]*"/g, '');
 
 const OFF = -1000;
 const PAGE_RE = /<g class="typst-page"([^>]*)>/g;
 
+/** Where each page starts in a rendered window. */
+const pageStarts = (svg: string) => [...svg.matchAll(PAGE_RE)].map((m) => m.index);
+
 /** Page `n` of a rendered window as an SVG of its own. */
-function pageSvg(svg: string, n: number, { width, height }: OpenDocument['sizes'][number]): string {
-  const starts = [...svg.matchAll(PAGE_RE)];
-  const page = svg.slice(starts[n].index, starts[n + 1]?.index ?? svg.lastIndexOf('</svg>'));
+function pageSvg(svg: string, starts: number[], n: number, { width, height }: OpenDocument['sizes'][number]): string {
+  const page = svg.slice(starts[n], starts[n + 1] ?? svg.lastIndexOf('</svg>'));
   return `<svg class="typst-doc" viewBox="0 0 ${width} ${height}">${page.replace(/ transform="[^"]*"/, '')}</svg>`;
 }
 
@@ -127,11 +129,17 @@ function pageMiddles(session: Session): number[] {
 function render(doc: Open, pages: number[], first = ''): PageSvgs {
   let defs = first;
   const svgs: Record<number, string> = {};
-  for (const n of pages) {
-    if (!(n in doc.sizes)) continue;
-    const svg = renderAt(doc.session, doc.sizes[n].width / 2, doc.middles[n]);
+  const left = pages.filter((n) => n in doc.sizes).sort((a, b) => a - b);
+  while (left.length) {
+    // Pages that follow each other come out of one window.
+    let count = 1;
+    while (left[count] === left[0] + count) count++;
+    const group = left.splice(0, count);
+    const x = Math.min(...group.map((n) => doc.sizes[n].width)) / 2;
+    const svg = renderAt(doc.session, x, doc.middles[group[0]], doc.middles[group[count - 1]]);
     defs += newDefs(svg, doc.sent);
-    svgs[n] = pageSvg(svg, n, doc.sizes[n]);
+    const starts = pageStarts(svg);
+    for (const n of group) svgs[n] = pageSvg(svg, starts, n, doc.sizes[n]);
     defs += newDefs(renderAt(doc.session, OFF, OFF), doc.sent);
   }
   return { defs, svgs };
@@ -203,7 +211,7 @@ export async function firstPage({ mainContent, dir }: PagesRequest): Promise<{ s
       if (!size) throw new Error('Compilation produced no pages');
       const svg = renderAt(session, size.width / 2, pageMiddles(session)[0]);
       const defs = newDefs(blank, sent) + newDefs(svg, sent);
-      return { svg: pageSvg(svg, 0, size).replace('>', () => `><defs>${defs}</defs>`) };
+      return { svg: pageSvg(svg, pageStarts(svg), 0, size).replace('>', () => `><defs>${defs}</defs>`) };
     });
   } catch (e) {
     return { error: errorMessage(e) };

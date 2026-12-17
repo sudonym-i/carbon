@@ -35,7 +35,7 @@ describe('editor', () => {
       s = s.update({ selection: { anchor: (s.selection.main.head + 997) % s.doc.length } }).state;
       s.field(livePreview);
     });
-    bench(`outline ${kb}KB`, () => outline(doc));
+    bench(`outline ${kb}KB`, () => outline(s));
   }
 
   // What else runs per keystroke, outside CodeMirror (src/app/notes.ts, header.ts, sidebar.ts):
@@ -50,7 +50,7 @@ describe('editor', () => {
       s.field(livePreview);
       s.doc.toString(); // pendingSave snapshot
       s.doc.toString().match(/[\p{L}\p{N}]+/gu); // word count
-      outline(s.doc); // sidebar outline (full parse)
+      outline(s); // sidebar outline
     });
   }
 

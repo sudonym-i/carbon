@@ -492,7 +492,7 @@ class RunWidget extends WidgetType {
       if (busy) return r.interrupt();
       // The cell starts at the line holding this widget.
       const pos = view.state.doc.lineAt(view.posAtDOM(el)).from;
-      const cell = findCells(view.state.doc.toString()).find((c) => view.state.doc.lineAt(c.from).from === pos);
+      const cell = cellsOf(view.state).find((c) => view.state.doc.lineAt(c.from).from === pos);
       if (cell) r.run(view, cell.from);
     });
     const info = document.createElement('span');
@@ -612,11 +612,29 @@ class StreamWidget extends WidgetType {
   toDOM(view: EditorView) {
     const el = document.createElement('div');
     el.className = 'cb-cell-stream';
-    if (this.text) {
-      const pre = document.createElement('pre');
-      pre.textContent = collapseCR(this.text);
-      el.append(pre);
+    this.showText(el);
+    this.showPrompt(el, view);
+    return el;
+  }
+  /** Output comes in many times a second: keep the element, with where it is scrolled to and what is typed in it. */
+  updateDOM(el: HTMLElement, view: EditorView, from: StreamWidget) {
+    if (from.runId !== this.runId) return false;
+    if (from.text !== this.text) this.showText(el);
+    const input = el.querySelector('input');
+    const asksTheSame = !!input && !input.disabled && from.prompt?.text === this.prompt?.text && from.prompt?.password === this.prompt?.password;
+    if (!asksTheSame) {
+      input?.parentElement!.remove();
+      this.showPrompt(el, view);
     }
+    return true;
+  }
+  private showText(el: HTMLElement) {
+    let pre = el.querySelector('pre');
+    if (!this.text) return pre?.remove();
+    if (!pre) el.prepend((pre = document.createElement('pre')));
+    pre.textContent = collapseCR(this.text);
+  }
+  private showPrompt(el: HTMLElement, view: EditorView) {
     if (this.prompt) {
       const row = document.createElement('label');
       row.className = 'cb-cell-input';
@@ -641,7 +659,6 @@ class StreamWidget extends WidgetType {
       el.append(row);
       requestAnimationFrame(() => input.focus());
     }
-    return el;
   }
   ignoreEvent() {
     return true;
@@ -1569,10 +1586,15 @@ export const linkClick = EditorView.domEventHandlers({
   },
 });
 
+/** The Python cells of a note, as the live preview found them. */
+export function cellsOf(state: EditorState): readonly Cell[] {
+  return models.get(state.field(livePreview))!.an.cells;
+}
+
 /** Outline of headings, for the sidebar. */
-export function outline(doc: Text): { level: number; title: string; pos: number }[] {
-  const text = doc.toString();
-  return parse(text)
+export function outline(state: EditorState): { level: number; title: string; pos: number }[] {
+  const { text, nodes } = models.get(state.field(livePreview))!.an;
+  return nodes
     .filter((n): n is Extract<Node, { type: 'heading' }> => n.type === 'heading')
     .map((h) => ({ level: h.level, title: text.slice(h.markTo, h.to).replace(/<[^>]+>\s*$/, '').trim(), pos: h.from }));
 }

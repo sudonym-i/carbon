@@ -149,6 +149,21 @@ describe('real Typst compiler', () => {
     render.setAssetLoader(null);
   });
 
+  it('the same block shows a changed image, and notes in other folders their own', async () => {
+    const square = (color: string) => new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><rect width="9" height="9" fill="${color}"/></svg>`);
+    const vault: Record<string, Uint8Array> = { 'a/p.svg': square('red'), 'b/p.svg': square('blue') };
+    render.setAssetLoader(async (p) => vault[p]);
+    const draw = async (dir: string) => (render.setNoteDir(dir), svgOf(await render.renderBlock('#image("p.svg")', style, '')));
+    const red = await draw('a/');
+    const blue = await draw('b/');
+    expect(blue).not.toBe(red);
+    vault['a/p.svg'] = square('blue');
+    render.invalidateAsset('a/p.svg');
+    expect(await draw('a/')).toBe(blue);
+    render.setNoteDir('');
+    render.setAssetLoader(null);
+  });
+
   it('the perf corpus is valid Typst', async () => {
     const r = await render.openPages(note(5_000), '', [0]);
     expect('error' in r ? r.error : '').toBe('');

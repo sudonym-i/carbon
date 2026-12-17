@@ -289,7 +289,7 @@ async function onEngine<T>({ mainContent, dir }: { mainContent: string; dir?: st
  * another loads next to it, compiles the last document so the next preview is
  * as quick as before, and takes over.
  */
-const MEMORY_LIMIT = 768e6;
+const MEMORY_LIMIT = 512e6;
 /** A compiler cannot grow past 4 GB; a huge document may need a good part of that at once. */
 const MEMORY_LIMIT_MAX = 2.5e9;
 const IDLE_MS = 2000;

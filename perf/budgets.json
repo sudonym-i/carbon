@@ -61,10 +61,10 @@
       "p95": 6.2
     },
     "outline 200KB": {
-      "p95": 2.7
+      "p95": 0.07
     },
     "keystroke + app subscribers 200KB": {
-      "p95": 4.6
+      "p95": 2.2
     },
     "preamble keystroke 200KB": {
       "p95": 2.4
@@ -78,25 +78,30 @@
       "median": 230
     },
     "math inline": {
-      "p95": 2.6
+      "p95": 1.2
     },
     "math display": {
-      "p95": 2.4
+      "p95": 1.2
     },
     "block table": {
-      "p95": 11
+      "p95": 2
     },
     "pages showcase": {
       "p95": 12
     },
     "pdf showcase": {
-      "p95": 49
+      "p95": 21
     },
     "40 widgets cold, serial": {
       "median": 60
     },
     "pages long doc": {
       "p95": 48
+    }
+  },
+  "kernel": {
+    "print 100,000 lines": {
+      "median": 2200
     }
   },
   "browser": {
@@ -160,6 +165,9 @@
     },
     "200 pages: preview after page-shifting edit near top": {
       "p95": 1500
+    },
+    "first use of four more fonts": {
+      "p95": 170
     }
   },
   "webkit": {
@@ -199,6 +207,9 @@
     },
     "200 pages: preview after page-shifting edit near top": {
       "p95": 1300
+    },
+    "first use of four more fonts": {
+      "p95": 160
     }
   },
   "bundle": {

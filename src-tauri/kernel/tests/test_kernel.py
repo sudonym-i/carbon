@@ -134,6 +134,16 @@ class KernelTest(unittest.TestCase):
         self.assertEqual(kinds[-1], "result")
         self.assertIn("err\n", "".join(o.get("text", "") for o in done["outputs"]))
 
+    def test_long_output_is_collected_in_order(self):
+        # Quadratic collecting made this take several seconds.
+        n = 100_000
+        code = f"import sys\nfor i in range({n}): print(i)\nprint('e', file=sys.stderr)\ndisplay(1)\n'end'"
+        streamed = []
+        done, _ = self.k.run(code, lambda m: streamed.append(m["text"]), timeout=60)
+        text = "".join(f"{i}\n" for i in range(n)) + "e\n"
+        self.assertEqual("".join(streamed), text)
+        self.assertEqual(done["outputs"], [{"kind": "text", "text": text + "1\n"}, {"kind": "result", "text": "'end'\n"}])
+
     def test_system_exit_is_ignored(self):
         done, _ = self.k.run("raise SystemExit(3)")
         self.assertFalse(done["ok"])

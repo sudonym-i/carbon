@@ -16,6 +16,7 @@ vi.mock('../../../src/typst/render', () => ({
 const { editorExtensions } = await import('../../../src/editor/setup');
 const { renderBlock, renderMath } = await import('../../../src/typst/render');
 const { parse } = await import('../../../src/typst/parse');
+const { appendStream, setPrompt, setRun } = await import('../../../src/python/status');
 const { inCurrentStyle, livePreview, outline, refreshRender } = await import('../../../src/editor/livePreview');
 
 let view: EditorView | null = null;
@@ -76,10 +77,56 @@ describe('degenerate markup does not crash the editor', () => {
   });
 });
 
+describe('output of a running cell', () => {
+  const doc = '```python\nx = input()\n```\n';
+  const started = () => {
+    const v = make(doc, doc.length);
+    v.dispatch({ effects: setRun.of({ id: 'r1', pos: 0, state: 'running' }) });
+    return v;
+  };
+  const q = <T extends Element>(v: EditorView, s: string) => v.dom.querySelector<T & HTMLElement>(`.cb-cell-stream ${s}`);
+
+  it('grows in place, and keeps a half-typed answer', () => {
+    const v = started();
+    v.dispatch({ effects: setPrompt.of({ id: 'r1', prompt: { text: 'Name?', password: false } }) });
+    const input = q<HTMLInputElement>(v, 'input')!;
+    input.value = 'Ad';
+    v.dispatch({ effects: appendStream.of({ id: 'r1', text: 'one\n' }) });
+    const pre = q(v, 'pre')!;
+    expect(pre.nextElementSibling).toBe(input.parentElement);
+    v.dispatch({ effects: appendStream.of({ id: 'r1', text: 'two\n' }) });
+    expect(q(v, 'pre')).toBe(pre);
+    expect(pre.textContent).toBe('one\ntwo\n');
+    expect(q(v, 'input')).toBe(input);
+    expect(input.value).toBe('Ad');
+  });
+
+  it('a new question gets a new field', () => {
+    const v = started();
+    const ask = (text: string | null) => v.dispatch({ effects: setPrompt.of({ id: 'r1', prompt: text === null ? null : { text, password: false } }) });
+    v.dispatch({ effects: appendStream.of({ id: 'r1', text: 'hi\n' }) });
+    ask('One?');
+    const first = q<HTMLInputElement>(v, 'input')!;
+    first.value = 'x';
+    ask('Two?');
+    expect(q(v, '.cb-cell-input')!.textContent).toBe('Two?');
+    const second = q<HTMLInputElement>(v, 'input')!;
+    expect(second.value).toBe('');
+    // Answered: the same question again is another one.
+    second.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    v.dispatch({ effects: [appendStream.of({ id: 'r1', text: 'more\n' }), setPrompt.of({ id: 'r1', prompt: { text: 'Two?', password: false } })] });
+    expect(q<HTMLInputElement>(v, 'input')!.disabled).toBe(false);
+    expect(v.dom.querySelectorAll('.cb-cell-input')).toHaveLength(1);
+    ask(null);
+    expect(q(v, 'input')).toBeNull();
+    expect(q(v, 'pre')!.textContent).toBe('hi\nmore\n');
+  });
+});
+
 describe('outline', () => {
   it('lists headings with level and position', () => {
     const doc = '= One\ntext\n== Two *b*\n```\n= not\n```\n=== Three';
-    const o = outline(EditorState.create({ doc }).doc);
+    const o = outline(make(doc).state);
     expect(o.map((h) => [h.level, h.title])).toEqual([
       [1, 'One'],
       [2, 'Two *b*'],

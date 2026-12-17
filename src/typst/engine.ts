@@ -14,6 +14,7 @@ import { fontUrls } from './fonts';
 import fontInfo from './fonts/info.json';
 import { packageHint, prefetchPackages } from './packages';
 import { packageProviders } from './packageProviders';
+import { requestSync } from './requestSync';
 
 // ---------------------------------------------------------------- fonts
 
@@ -37,24 +38,18 @@ async function fetchFont(url: string): Promise<void> {
   }
 }
 
+let coreFonts: Promise<unknown> | undefined;
+/** Fetch the core fonts (once). */
+const fetchCoreFonts = () => (coreFonts ??= Promise.all(CORE_FONTS.map((f) => fetchFont(fontUrls[f]))));
+
 /** Called by the compiler mid-compilation, so it has to be synchronous. */
 function fontSync(url: string): Uint8Array {
-  let bytes = fontBytes.get(url);
-  if (bytes) return bytes;
-  try {
-    const req = new XMLHttpRequest();
-    req.overrideMimeType('text/plain; charset=x-user-defined');
-    req.open('GET', url, false);
-    req.send(null);
-    if (req.status === 200 || (req.status === 0 && typeof req.response === 'string' && req.response.length)) {
-      bytes = Uint8Array.from(req.response as string, (c) => c.charCodeAt(0) & 0xff);
-      fontBytes.set(url, bytes);
-      return bytes;
-    }
-  } catch {
-    /* falls through: Typst falls back to another font */
-  }
-  return new Uint8Array();
+  const known = fontBytes.get(url);
+  if (known) return known;
+  const bytes = requestSync(url);
+  if (bytes) fontBytes.set(url, bytes);
+  // Without it, Typst falls back to another font.
+  return bytes ?? new Uint8Array();
 }
 
 type FontBuilder = { add_lazy_font(font: unknown, blob: () => Uint8Array): Promise<void> | void };
@@ -63,7 +58,7 @@ type FontBuilder = { add_lazy_font(font: unknown, blob: () => Uint8Array): Promi
 function lazyFonts() {
   const fonts = Object.entries(fontInfo as Record<string, object>).filter(([file]) => fontUrls[file]);
   const load = async (_: unknown, { builder }: { builder: FontBuilder }) => {
-    await Promise.all(CORE_FONTS.map((f) => fetchFont(fontUrls[f])));
+    await fetchCoreFonts();
     for (const [file, info] of fonts) {
       const url = fontUrls[file];
       await builder.add_lazy_font(info, () => fontSync(url));
@@ -147,11 +142,12 @@ export type CompileResult = { svg: string } | { pdf: Uint8Array } | { error: str
 
 /** Where vault files are in the compiler's file system. */
 export const ROOT = '/vault';
-let mainSeq = 0;
 let memory: WebAssembly.Memory | undefined;
 
 /** Start the compiler and renderer; rejects when they cannot load. */
 export async function ready(): Promise<void> {
+  // typst.ts asks for the fonts only once the compiler runs: start now, next to loading it.
+  void fetchCoreFonts();
   await Promise.all([$typst.getCompiler(), $typst.getRenderer()]);
   // Already started: this only gives the running instance.
   const { initSync } = await import('@myriaddreamin/typst-ts-web-compiler');
@@ -168,7 +164,9 @@ export async function compile(req: CompileRequest): Promise<CompileResult> {
     if (req.dir === undefined) {
       out = { svg: cleanSvg(await $typst.svg({ mainContent: req.mainContent })) };
     } else {
-      const mainFilePath = `${ROOT}/${req.dir}.carbon-main-${mainSeq++}.typ`;
+      // The same path each time: the compiler recognizes what it compiled before, and
+      // it never forgets a path (and stops working after 65,535 of them).
+      const mainFilePath = `${ROOT}/${req.dir}.carbon-main.typ`;
       await $typst.addSource(mainFilePath, req.mainContent);
       try {
         const opts = { mainFilePath, root: ROOT };

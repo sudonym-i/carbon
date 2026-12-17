@@ -563,13 +563,13 @@ function refreshOutline() {
   renderOutline();
 }
 
-// Parsing the outline re-reads the whole note: while typing, do it once the burst pauses.
+// The outline goes through the whole note: while typing, do it once the burst pauses.
 const scheduleOutline = debounce(refreshOutline, 200, 1000);
 
 function renderOutline() {
   const panel = $('#panel-outline');
   const state = editorState.get();
-  const items = state ? outline(state.doc) : [];
+  const items = state ? outline(state) : [];
   // Typing usually only moves headings: keep the rows, update where they jump to.
   positions = items.map((hd) => hd.pos);
   const key = JSON.stringify(items.map((hd) => [hd.level, hd.title]));
