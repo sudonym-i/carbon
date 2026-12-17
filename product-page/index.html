@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Carbon, a writing app that keeps up</title>
-<meta name="description" content="Carbon is a small, fast desktop editor for Typst. Every key answers at once, the markup steps aside as you write, and nothing else gets in the way.">
+<title>Carbon, a fast, simple editor for Typst</title>
+<meta name="description" content="Carbon is a small, fast desktop editor for Typst. Text and equations are formatted as you type, in the same place you write them. Free and open source.">
 <meta name="theme-color" content="#070707">
 <link rel="icon" href="images/favicon.png">
 <link rel="preload" href="fonts/saint.woff2" as="font" type="font/woff2" crossorigin>
@@ -12,92 +12,87 @@
 <script>document.documentElement.classList.add('wait')</script>
 </head>
 <body>
-<svg style="display:none"><symbol id="star" viewBox="0 0 256 256"><path d="M128,0C136,96,160,120,256,128C160,136,136,160,128,256C120,160,96,136,0,128C96,120,120,96,128,0Z"/></symbol><symbol id="burst" viewBox="0 0 256 256"><path d="M128.0,0.0 L138.1,77.0 L177.0,9.7 L156.9,84.8 L218.5,37.5 L171.2,99.1 L246.3,79.0 L179.0,117.9 L256.0,128.0 L179.0,138.1 L246.3,177.0 L171.2,156.9 L218.5,218.5 L156.9,171.2 L177.0,246.3 L138.1,179.0 L128.0,256.0 L117.9,179.0 L79.0,246.3 L99.1,171.2 L37.5,218.5 L84.8,156.9 L9.7,177.0 L77.0,138.1 L0.0,128.0 L77.0,117.9 L9.7,79.0 L84.8,99.1 L37.5,37.5 L99.1,84.8 L79.0,9.7 L117.9,77.0Z"/></symbol></svg>
 <header class="nav">
-  <a class="logo" href="#top">Carbon</a>
-  <nav aria-label="Sections">
-    <a href="#speed">Speed</a>
-    <a href="#writing">Writing</a>
-    <a href="#less">Less</a>
-  </nav>
-  <a class="btn" href="https://github.com/sudonym-i/carbon#installation">Get Carbon</a>
+  <a href="https://github.com/sudonym-i/carbon">GitHub</a>
+  <a href="https://github.com/sudonym-i/carbon#installation">Download</a>
+  <a class="main" href="try/">Try Online</a>
 </header>
 
-<main id="top">
-  <section class="hero" data-shrink>
-    <div class="fresco" data-hero-image><img src="images/flight.webp" srcset="images/flight-small.webp 1000w, images/flight.webp 2200w" sizes="(max-aspect-ratio: 3/2) 150vh, 100vw" alt="" fetchpriority="high" data-parallax="6"></div>
-    <svg class="arch" viewBox="0 0 600 800" aria-hidden="true" fill="none" stroke="currentColor" data-hero>
-      <defs><path id="arch-text" d="M14 300A286 286 0 0 1 586 300"/></defs>
-      <path d="M40 2400V300a260 260 0 0 1 520 0v2100" opacity=".75" vector-effect="non-scaling-stroke"/>
-      <path d="M56 2400V300a244 244 0 0 1 488 0v2100" opacity=".35" vector-effect="non-scaling-stroke"/>
-      <text font-size="15" fill="currentColor" stroke="none"><textPath href="#arch-text" startOffset="50%" text-anchor="middle">Every key answers at once, on every page you write</textPath></text>
-      <ellipse cx="300" cy="140" rx="330" ry="46" transform="rotate(-14 300 140)" opacity=".7" vector-effect="non-scaling-stroke"/>
-      <g fill="currentColor" stroke="none"><path d="M128,0C136,96,160,120,256,128C160,136,136,160,128,256C120,160,96,136,0,128C96,120,120,96,128,0Z" transform="translate(-34 206) scale(.11)"/><path d="M128,0C136,96,160,120,256,128C160,136,136,160,128,256C120,160,96,136,0,128C96,120,120,96,128,0Z" transform="translate(606 46) scale(.11)"/></g>
-    </svg>
-    <i class="sq tl"></i><i class="sq tr"></i><i class="sq bl"></i><i class="sq br"></i>
-    <div class="hero-text">
-      <h1 data-hero>You type. It&nbsp;is&nbsp;there.</h1>
-      <p data-hero>Carbon is a small desktop editor for <a href="https://typst.app">Typst</a>, built around the moment between pressing a key and seeing the letter.</p>
-      <a data-hero class="btn" href="https://github.com/sudonym-i/carbon">View on GitHub</a>
+<main>
+  <div class="sky">
+    <div class="fresco" data-hero-image><img src="images/flight.webp" srcset="images/flight-small.webp 1000w, images/flight.webp 2200w" sizes="(max-aspect-ratio: 1/1) 175vh, 130vw" alt="" fetchpriority="high" data-parallax="6"></div>
+    <div class="cover"><h1 class="wordmark" aria-label="Carbon" data-ink>Carbon</h1></div>
+  </div>
+
+  <section class="feature speed">
+    <div class="text">
+      <h2 data-split>Lightning response-time</h2>
+      <p data-reveal>Carbon is a fast desktop editor for <a href="https://typst.app">Typst</a>. Letters appear the moment you type them, even in a note of 200,000 characters like this one.</p>
     </div>
+    <picture data-reveal>
+      <source media="(max-width: 700px)" srcset="images/speed-small.webp" width="1200" height="1120">
+      <img src="images/speed.webp" width="2560" height="1600" loading="lazy" alt="A long note called River journal open in Carbon, with the cursor at the end of a line. The word count reads 38,300.">
+    </picture>
   </section>
 
-  <section id="speed">
-    <div class="bar"><i data-draw="center"></i><h2>Response</h2></div>
-    <div class="speed">
-      <h3 class="title" data-split>Quicker than you can&nbsp;notice</h3>
-      <p class="lede" data-reveal>A reply within about a tenth of a second feels immediate. Each line below is that tenth of a second, and the bright part is how much of it Carbon uses.</p>
-      <dl class="rows" data-bars>
-        <div style="--v:4%"><dt>An equation appears when the cursor leaves it</dt><dd>4 <span>ms</span></dd></div>
-        <div style="--v:24%"><dt>A letter reaches the screen in a 200,000 character note</dt><dd>24 <span>ms</span></dd></div>
-        <div style="--v:73%"><dt>A note full of maths opens, every formula in view drawn</dt><dd>73 <span>ms</span></dd></div>
-      </dl>
-      <p class="fine">Medians from Carbon's own performance tests on an Apple silicon Mac in December 2026, measured in WebKit, the engine Carbon uses on macOS. The tests are <a href="https://github.com/sudonym-i/carbon/tree/main/perf">in the repository</a>.</p>
+  <section class="feature markup">
+    <div class="text">
+      <h2 data-split>Formatting without clutter</h2>
+      <p data-reveal>Bold text, lists and headings look finished as you write. Their Typst symbols show only where your cursor is.</p>
     </div>
+    <picture data-reveal>
+      <source media="(max-width: 700px)" srcset="images/markup-small.webp" width="1200" height="1120">
+      <img src="images/markup.webp" width="2560" height="1600" loading="lazy" alt="A note called Planting in spring with formatted headings and lists. The cursor is in a bold phrase, so the asterisks around it are showing.">
+    </picture>
   </section>
 
-  <section id="writing">
-    <div class="bar"><i data-draw="center"></i><h2>The page</h2></div>
-    <div class="paper page" data-zoom>
-      <h3 class="split"><span class="huge" data-split>Marks step</span> <span class="huge" data-split data-drift="-60">aside</span></h3>
-      <picture data-unveil>
-        <source media="(max-width: 700px)" srcset="images/app-small.webp" width="1182" height="804">
-        <img src="images/app.webp" width="2560" height="1600" loading="lazy" alt="Carbon with a note called On damping open. The cursor is in an equation, so its Typst source shows with the typeset result below it, while the rest of the note reads as a finished page.">
-      </picture>
-      <div class="three" data-reveal-stagger>
-        <div><h4>Read as you write</h4><p>The symbols that make a word <em>bold</em> or a line a heading hide themselves, and return when your cursor does. There is one pane, and it looks like the page.</p></div>
-        <i class="dot"></i>
-        <div><h4>Maths in its place</h4><p>Click an equation and its source opens <em>where it stands</em>, with the result just below. It is drawn by the real Typst compiler.</p></div>
-        <i class="dot"></i>
-        <div><h4>Hands on the keys</h4><p>Lists carry on when you press Enter. Files, commands and the <em>Typst reference</em> are each one shortcut away. Saving looks after itself.</p></div>
-      </div>
+  <section class="feature equations">
+    <img class="art" src="images/study.webp" width="1000" height="1301" loading="lazy" alt="">
+    <div class="text">
+      <h2 data-split>Live equations</h2>
+      <p data-reveal>Click an equation to edit its code, and watch the result update just below.</p>
     </div>
+    <picture data-reveal>
+      <source media="(max-width: 700px)" srcset="images/equations-small.webp" width="1200" height="1120">
+      <img src="images/equations.webp" width="2080" height="1440" loading="lazy" alt="A note called On damping. One equation is open as Typst code, with the formatted result in a box below it.">
+    </picture>
   </section>
 
-  <section id="less">
-    <div class="bar"><i data-draw="center"></i><h2>Restraint</h2></div>
-    <div class="less">
-      <h3 class="title" data-reveal>Left out on&nbsp;purpose</h3>
-      <div class="oval">
-        <div data-reveal><img src="images/study.webp" width="1000" height="1301" loading="lazy" data-parallax="6" alt="A chalk study of a kneeling friar, finished at the folds of the robe and left almost blank elsewhere"></div>
-        <span class="o1" data-parallax="-60"><svg class="ic " viewBox="0 0 256 256" aria-hidden="true" data-spin><use href="#burst"/></svg></span>
-        <span class="o2" data-parallax="-120"><svg class="ic " viewBox="0 0 256 256" aria-hidden="true" data-spin><use href="#star"/></svg></span>
-      </div>
-      <ul data-reveal-stagger>
-        <li><b>No account</b><span>Open a folder and start.</span></li>
-        <li><b>No telemetry</b><span>What you write stays on your computer.</span></li>
-        <li><b>No waiting on a network</b><span>The compiler, fonts and reference ship inside. Carbon goes online only to fetch a Typst package you import.</span></li>
-        <li><b>No second browser</b><span>It uses the web view your system already has.</span></li>
-        <li><b>No format of its own</b><span>Notes are plain .typ files. They open anywhere, with or without Carbon.</span></li>
-      </ul>
+  <section class="feature python">
+    <div class="text">
+      <h2 data-split>Python in your notes</h2>
+      <p data-reveal>Press Shift and Enter to run a block of code. The output is saved in the note, right below it.</p>
     </div>
+    <picture data-reveal>
+      <img src="images/python.webp" width="1440" height="1520" loading="lazy" alt="A note with a block of Python code. Its output, a small bar chart made of text, is shown directly below.">
+    </picture>
+  </section>
+
+  <section class="feature pages">
+    <div class="text">
+      <h2 data-split>Print-ready pages</h2>
+      <p data-reveal>See exactly how the PDF will look, choose one of seven templates, then export it.</p>
+    </div>
+    <picture data-reveal>
+      <source media="(max-width: 700px)" srcset="images/pages-small.webp" width="1200" height="1120">
+      <img src="images/pages.webp" width="2560" height="1600" loading="lazy" alt="The page preview of a note, with the Article template chosen.">
+    </picture>
+  </section>
+
+  <section class="feature reference">
+    <img class="art" src="images/flight.webp" srcset="images/flight-small.webp 1000w, images/flight.webp 2200w" sizes="(max-aspect-ratio: 3/2) 150vh, 100vw" loading="lazy" alt="">
+    <div class="text">
+      <h2 data-split>Typst help, built in</h2>
+      <p data-reveal>Find a symbol by its name or its LaTeX command, and click to insert it. The Typst reference is one tab away.</p>
+    </div>
+    <picture data-reveal>
+      <source media="(max-width: 700px)" srcset="images/reference-small.webp" width="1200" height="1120">
+      <img src="images/reference.webp" width="2560" height="1600" loading="lazy" alt="The Symbols panel open beside a note, with a search box above a grid of Greek letters.">
+    </picture>
   </section>
 </main>
 
-<footer>
-  <p class="wordmark" aria-hidden="true" data-ink>Carbon</p>
-  <div><p>Version 0.1, MIT licence</p><i class="sq"></i><p>Built with Tauri and Typst</p><i class="sq"></i><a href="#top">Back to top</a></div>
-</footer>
+<footer><p>Version 0.1, MIT licence</p><p>Built with Tauri and Typst</p></footer>
 <script src="vendor/gsap.min.js"></script>
 <script src="vendor/ScrollTrigger.min.js"></script>
 <script src="vendor/SplitText.min.js"></script>
