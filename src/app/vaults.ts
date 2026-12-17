@@ -4,8 +4,10 @@ import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
 import { exists, stat } from '@tauri-apps/plugin-fs';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
-import { FileVault, FolderVault, fromRef, Vault, VaultRef, vaultRef } from '../vault';
+import { icons } from '../icons';
+import { baseName, FileVault, FolderVault, fromRef, Vault, VaultRef, vaultRef } from '../vault';
 import { lastShown, loadVault, openNote, type Preread } from './notes';
+import type { Item } from './palette';
 import { current, signal, store, vault } from './state';
 import { toast } from './ui';
 
@@ -83,6 +85,22 @@ export async function openRecent(ref: VaultRef) {
     return;
   }
   await use(fromRef(ref));
+}
+
+/** The command palette's entries for folders, plus one “Open recent” per remembered folder / file. */
+export function folderCommands(): Item[] {
+  const open = vault.get();
+  const recents: Item[] = recent
+    .get()
+    .filter((r) => !open || r.path !== vaultRef(open).path)
+    .map((r) => ({ group: 'Open recent', label: baseName(r.path).replace(/\.typ$/, ''), hint: r.path, icon: r.kind === 'folder' ? icons.folder : icons.file, run: () => openRecent(r) }));
+  return [
+    { group: 'Folder', label: 'Open folder…', icon: icons.folderOpen, keys: '⌘⇧O', run: openFolder },
+    { group: 'Folder', label: 'Open file…', icon: icons.file, run: openFile },
+    { group: 'Folder', label: 'Reveal in Finder', icon: icons.folder, run: revealInFinder },
+    { group: 'Folder', label: 'Close folder', icon: icons.x, run: closeVault },
+    ...recents,
+  ];
 }
 
 export async function closeVault() {

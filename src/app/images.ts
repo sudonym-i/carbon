@@ -149,7 +149,6 @@ export const imagePaste = EditorView.domEventHandlers({
 
 /** Files dropped on the window arrive as paths through Tauri, not DOM events. */
 async function initDrop() {
-  if (!('__TAURI_INTERNALS__' in window)) return;
   const editor = $('#editor');
   await getCurrentWebview().onDragDropEvent(async (e) => {
     const p = e.payload;

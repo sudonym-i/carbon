@@ -44,9 +44,6 @@ export function withoutTransitions(change: () => void) {
 /** The system's file manager, as its users call it. */
 export const fileManager = /Mac/i.test(navigator.platform) ? 'Finder' : /Win/i.test(navigator.platform) ? 'File Explorer' : 'File Manager';
 
-/** Where deleted notes go. */
-export const trashName = /Win/i.test(navigator.platform) ? 'Recycle Bin' : 'Trash';
-
 const still = window.matchMedia('(prefers-reduced-motion: reduce)');
 const EASE_OUT = 'cubic-bezier(0.16, 1, 0.3, 1)'; // --ease-out
 

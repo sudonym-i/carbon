@@ -37,6 +37,7 @@ instead of bundling Chromium.
 - [Where Carbon stores things](#where-carbon-stores-things)
 - [Network access](#network-access)
 - [Development](#development)
+- [Web version](#web-version)
 - [Project layout](#project-layout)
 - [Contributing](#contributing)
 - [License](#license)
@@ -185,12 +186,19 @@ pnpm app            # run the desktop app with hot reload (Vite + Tauri)
 The Typst compiler WASM is about 28 MB (11 MB gzipped); the rest of the app,
 including the offline reference, is about 210 KB gzipped.
 
+## Web version
+
+[`web/`](web/README.md) builds Carbon for the browser from the same `src/`,
+without Python cells and with notes kept in the browser. Nothing in it is part
+of the desktop app.
+
 ## Project layout
 
 | Path | Role |
 | --- | --- |
 | `src/main.ts` | Bootstrap: creates the editor and starts the app modules |
 | `src/vault.ts` | Folder and single-file backends on Tauri's fs plugin |
+| `src/platform.ts` | What differs between the desktop app and the web version |
 | `src/icons.ts` | Inline SVG icons |
 | `src/editor/livePreview.ts` | CodeMirror decorations and widgets (the live preview) |
 | `src/editor/setup.ts` | Editor extensions, keymaps, list continuation |
@@ -216,6 +224,7 @@ including the offline reference, is about 210 KB gzipped.
 | `src/styles/` | Design tokens and component styles |
 | `src-tauri/src/` | Tauri shell: plugins, file-open handling, Python kernel processes |
 | `src-tauri/kernel/carbon_kernel.py` | Python side of the cell kernel (JSON lines over stdio) |
+| `web/` | The web version: what it replaces, its tests and hosting |
 | `scripts/check-typst.mjs` | The `pnpm check:typst` script |
 | `scripts/app-assets.mjs` | Packs the Typst compiler for a release build (run by `pnpm app:build`) |
 | `tests/`, `e2e/` | Unit, integration, Typst and performance tests; Playwright E2E tests |

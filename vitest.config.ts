@@ -6,6 +6,7 @@ import viteConfig from './vite.config.ts';
  *  - unit:        pure modules, node (DOM-dependent files opt in with `@vitest-environment happy-dom`)
  *  - integration: the real app modules in happy-dom, behind the fake Tauri backend (tests/support/fakeTauri)
  *  - typst:       real Typst compiler (wasm) in node; slower, run with `pnpm test:typst`
+ *  - web:         the web version's own modules (web/)
  *  - perf:        timings written to perf/results/*.json, checked by scripts/perf-report.mjs
  */
 export default mergeConfig(
@@ -37,6 +38,7 @@ export default mergeConfig(
           },
         },
         { extends: true, test: { name: 'typst', include: ['tests/typst/**/*.test.ts'], environment: 'node', testTimeout: 120000, hookTimeout: 120000 } },
+        { extends: true, test: { name: 'web', include: ['web/tests/**/*.test.ts'], environment: 'node' } },
         // Performance measurements (`pnpm perf`): one file at a time so timings don't compete.
         {
           extends: true,

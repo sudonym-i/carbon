@@ -1,6 +1,6 @@
 /** Quick switcher (⌘O) and command palette (⌘P). */
 import { icons } from '../icons';
-import { baseName, vaultRef } from '../vault';
+import { HAS_PYTHON, NEW_NOTE_KEYS } from '../platform';
 import { $, h, icon, leave, stay } from './dom';
 import { insertImage } from './images';
 import { openLookup } from './lookup';
@@ -8,7 +8,7 @@ import { closeTab, createNote, deleteCurrent, focusEditor, newNote, newTab, open
 import { openExportDialog, openTemplatePicker, toggleReading } from './reading';
 import { openSettings } from './settings';
 import { showTab, toggleSidebar } from './sidebar';
-import { displayName, files, reading, vault, view } from './state';
+import { displayName, files, reading, view } from './state';
 import { toggleSpellcheck } from './spellcheck';
 import { resetZoom, zoomIn, zoomOut } from './textSize';
 import { toggleTheme } from './theme';
@@ -16,12 +16,12 @@ import { toast } from './ui';
 import { clearOutputs, interrupt, restartKernel } from '../python/run';
 import { runAllCommand, runCellCommand } from '../python/status';
 import { fuzzy, rank } from './fuzzy';
-import { closeVault, openFile, openFolder, openRecent, recent, revealInFinder } from './vaults';
+import { folderCommands } from './vaults';
 
-type Item = { label: string; icon: string; group?: string; hint?: string; keys?: string; create?: boolean; run: () => void };
+export type Item = { label: string; icon: string; group?: string; hint?: string; keys?: string; create?: boolean; run: () => void };
 
 const staticCommands: Item[] = [
-  { group: 'Note', label: 'New note', icon: icons.compose, keys: '⌘N', run: newNote },
+  { group: 'Note', label: 'New note', icon: icons.compose, keys: NEW_NOTE_KEYS, run: newNote },
   { group: 'Note', label: 'Insert image…', icon: icons.image, keys: '⌘⇧I', run: insertImage },
   { group: 'Note', label: 'Export current note to PDF…', icon: icons.download, run: openExportDialog },
   { group: 'Note', label: 'Choose PDF template…', icon: icons.file, run: openTemplatePicker },
@@ -46,22 +46,9 @@ const staticCommands: Item[] = [
   { group: 'View', label: 'Zoom in', icon: icons.plus, keys: '⌘+', run: zoomIn },
   { group: 'View', label: 'Zoom out', icon: icons.search, keys: '⌘−', run: zoomOut },
   { group: 'View', label: 'Actual size', icon: icons.reset, keys: '⌘0', run: resetZoom },
-  { group: 'Folder', label: 'Open folder…', icon: icons.folderOpen, keys: '⌘⇧O', run: openFolder },
-  { group: 'Folder', label: 'Open file…', icon: icons.file, run: openFile },
-  { group: 'Folder', label: 'Reveal in Finder', icon: icons.folder, run: revealInFinder },
-  { group: 'Folder', label: 'Close folder', icon: icons.x, run: closeVault },
 ];
 
-/** Static commands plus one "Open recent" entry per remembered folder / file. */
-function commands(): Item[] {
-  const open = vault.get();
-  const recents: Item[] = recent
-    .get()
-    .filter((r) => !open || r.path !== vaultRef(open).path)
-    .map((r) => ({ group: 'Open recent', label: baseName(r.path).replace(/\.typ$/, ''), hint: r.path, icon: r.kind === 'folder' ? icons.folder : icons.file, run: () => openRecent(r) }));
-  return [...staticCommands, ...recents];
-}
-
+const commands = (): Item[] => [...staticCommands.filter((c) => HAS_PYTHON || c.group !== 'Python'), ...folderCommands()];
 
 function highlight(label: string, q: string): (string | HTMLElement)[] {
   const hits = q ? fuzzy(q, label)?.hits : null;

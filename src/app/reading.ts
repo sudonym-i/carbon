@@ -13,6 +13,7 @@ import type { OpenDocument, PageSvgs } from '../typst/pages';
 import { documentKey, exportPdf, openPages, renderFirstPage, renderPages, type RenderResult } from '../typst/render';
 import { Template, templateById, templatePreamble, templates } from '../typst/templates';
 import { baseName, FolderVault, parentDir } from '../vault';
+import { HAS_FILE_MANAGER } from '../platform';
 import { $, animate, fileManager, h, icon, leave } from './dom';
 import { setFocusEditor, setRefreshAssets } from './notes';
 import { current, displayName, reading, saveStatus, signal, store, vault, vaultKey, view } from './state';
@@ -491,10 +492,10 @@ async function doExport() {
     toast(baseName(target), {
       kind: 'success',
       title: 'PDF exported',
-      action: {
+      action: HAS_FILE_MANAGER ? {
         label: `Show in ${fileManager}`,
         run: () => void revealItemInDir(target).catch((e) => toast(String((e as Error)?.message ?? e), { kind: 'error', title: 'Could not reveal' })),
-      },
+      } : undefined,
     });
   } catch (e) {
     saveStatus.set('');

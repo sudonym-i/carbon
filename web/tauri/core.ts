@@ -1,0 +1,33 @@
+/** `@tauri-apps/api/core` in the browser: the native commands the web version has. */
+import * as store from '../files/store';
+
+type Handler<T> = (message: T) => void;
+
+export class Channel<T = unknown> {
+  onmessage: Handler<T>;
+  constructor(onmessage: Handler<T> = () => undefined) {
+    this.onmessage = onmessage;
+  }
+}
+
+/** The only resources here are watchers. */
+export class Resource {
+  constructor(readonly rid: number) {}
+  async close() {
+    store.unwatch(this.rid);
+  }
+}
+
+const commands: Record<string, (args: any) => unknown> = {
+  scan_folder: ({ path }) => store.scan(path),
+  // No trash here: platform.ts has the app say so before it asks for this.
+  trash_path: ({ path }) => store.remove(path),
+  watch_path: ({ path, onChange }) => store.watch(path, (events) => onChange.onmessage(events)),
+  launch_milestones: () => undefined,
+};
+
+export async function invoke<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
+  const run = commands[command];
+  if (!run) throw new Error(`Not available in the web version (${command})`);
+  return (await run(args)) as T;
+}

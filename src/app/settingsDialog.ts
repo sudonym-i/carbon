@@ -8,6 +8,7 @@ import { countSet, Field, Section, sections, toPreamble, TypstSettings } from '.
 import { checkTypst } from '../typst/render';
 import { h, icon } from './dom';
 import { focusEditor } from './notes';
+import { HAS_PYTHON } from '../platform';
 import { pythonPane } from './pythonSettings';
 import { typstSettings, update } from './settings';
 import { store, vault } from './state';
@@ -293,8 +294,7 @@ export function openSettingsDialog(initial?: 'python' | 'packages') {
       heading('Advanced'),
       item('custom', 'Custom rules', s.custom.trim() ? 1 : 0, icons.compose),
       item('code', 'Generated code', undefined, icons.file),
-      heading('Environment'),
-      item('python', 'Python', undefined, icons.python),
+      ...(HAS_PYTHON ? [heading('Environment'), item('python', 'Python', undefined, icons.python)] : []),
     );
   }
 
@@ -328,6 +328,7 @@ export function openSettingsDialog(initial?: 'python' | 'packages') {
       );
     }
     for (const x of EXTRA_PANES) {
+      if (x.pane === 'python' && !HAS_PYTHON) continue;
       if (!hit(`${x.title} ${x.words}`)) continue;
       out.push(
         h(

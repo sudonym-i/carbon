@@ -67,6 +67,7 @@ behavior around the cursor is easy to break in ways a type check won't catch.
 | `pnpm test` | Unit tests (`tests/unit/`) and integration tests (`tests/integration/`) | — |
 | `pnpm test:typst` | The real Typst compiler: snippets, page preview, PDF export, showcase under every template | — |
 | `pnpm test:e2e` | The web UI in Chromium and WebKit, driven by Playwright (`e2e/`) | `pnpm exec playwright install chromium webkit` |
+| `pnpm test:web` | The web version (`web/`): its file store, and a build of it in Chromium and WebKit | Playwright Chromium and WebKit |
 | `pnpm test:rust` | Interpreter and virtualenv resolution in `src-tauri/src/kernel.rs` | — |
 | `pnpm test:py` | The Python kernel's JSON-lines protocol | Python 3 (matplotlib optional) |
 | `pnpm test:coverage` | Unit + integration with a coverage report in `coverage/` | — |

@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { outline } from '../editor/livePreview';
 import { icons } from '../icons';
+import { HAS_FILE_MANAGER } from '../platform';
 import { $, animate, fileManager, h, icon, withoutTransitions } from './dom';
 import { contextMenu, type MenuItem } from './menu';
 import { createFolder, createNoteIn, deleteFolder, deleteNote, moveItem, openNote } from './notes';
@@ -362,13 +363,14 @@ function onFilesContextMenu(e: MouseEvent) {
   const rel = note ?? folder ?? '';
   const abs = rel ? v.abs(rel) : v.root;
   // A single open file: its folder isn't Carbon's to open.
-  if (v.kind === 'folder' || note) items.push(
+  if (HAS_FILE_MANAGER && (v.kind === 'folder' || note)) items.push(
     null,
     note
       ? { label: `Reveal in ${fileManager}`, icon: icons.folderOpen, run: () => reveal(abs) }
       : { label: `Open in ${fileManager}`, icon: icons.folderOpen, run: () => openFolder(abs) },
     { label: 'Copy path', icon: icons.copy, run: () => copyText(abs, 'Path copied') },
   );
+  if (rel && !HAS_FILE_MANAGER) items.push(null);
   if (rel) items.push({ label: 'Copy relative path', icon: icons.copy, run: () => copyText(rel, 'Relative path copied') });
   if (note) items.push(null, { label: 'Delete note', icon: icons.trash, danger: true, run: () => deleteNote(note) });
   if (folder) items.push(null, { label: 'Delete folder', icon: icons.trash, danger: true, run: () => deleteFolder(folder) });

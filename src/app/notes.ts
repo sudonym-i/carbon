@@ -4,7 +4,7 @@ import { Channel, invoke, Resource } from '@tauri-apps/api/core';
 import type { WatchEvent } from '@tauri-apps/plugin-fs';
 import { inCurrentStyle, measureStyle } from '../editor/livePreview';
 import { editorExtensions } from '../editor/setup';
-import { trashName } from './dom';
+import { DELETED } from '../platform';
 import { imagePaste } from './images';
 import { milestonePainted } from './launch';
 import { invalidateAsset, setAssetLoader, setNoteDir } from '../typst/render';
@@ -41,7 +41,8 @@ async function write(path: string, content: string) {
   await requireVault().write(path, content);
 }
 
-async function flushSave() {
+/** Write what was typed last, without waiting for the pause. */
+export async function flushSave() {
   clearTimeout(saveTimer);
   const job = pendingSave;
   pendingSave = null;
@@ -500,7 +501,7 @@ export async function deleteNote(path: string) {
   if (!vault.get() || needsFolder('delete notes')) return;
   const ok = await confirmDialog({
     title: `Delete “${displayName(path)}”?`,
-    body: `This note will be moved to the ${trashName}.`,
+    body: `This note ${DELETED}`,
     confirmLabel: 'Delete note',
     danger: true,
   });
@@ -532,7 +533,7 @@ export async function deleteFolder(dir: string) {
     title: `Delete “${name}”?`,
     body:
       (notes.length ? `This folder and the ${notes.length === 1 ? 'note' : `${notes.length} notes`} in it` : 'This folder and everything in it') +
-      ` will be moved to the ${trashName}.`,
+      ` ${DELETED}`,
     confirmLabel: 'Delete folder',
     danger: true,
   });

@@ -1,0 +1,7 @@
+/* What the web version leaves out of the shared interface. */
+
+/* Python cells show as code, without the means to run them. */
+.cb-cell-run,
+.cb-run-all {
+  display: none;
+}
