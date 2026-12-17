@@ -67,6 +67,15 @@ describe('pages rendered one by one', () => {
     }
   });
 
+  it('pages of different sizes, asked for in groups with gaps', async () => {
+    const src = [...Array(9)].map((_, i) => `#page(width: ${[300, 90, 500][i % 3]}pt, height: ${[200, 700, 60][i % 3]}pt, margin: 9pt)[Page ${i} $x^${i}$]`).join('\n');
+    const doc = await open(src, [5, 0, 1]);
+    const rest = renderPages(doc.id, [8, 2, 3, 4, 2, 7, 99])!;
+    const last = renderPages(doc.id, [6])!;
+    expect(Object.keys(rest.svgs)).toEqual(['2', '3', '4', '7', '8']);
+    expectSame(doc, doc.defs + rest.defs + last.defs, { ...doc.svgs, ...rest.svgs, ...last.svgs }, await whole(src));
+  });
+
   it('an unchanged document is not compiled again; a replaced one is gone', async () => {
     const a = await open('= One');
     expect((await open('= One', [0])).id).toBe(a.id);

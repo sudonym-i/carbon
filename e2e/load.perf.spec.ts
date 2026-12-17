@@ -4,7 +4,7 @@
  * do not depend on the machine, so CI checks them strictly (perf-report.mjs).
  */
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { bootPage, expect, test } from './fixtures';
 import { mathNote, note } from '../tests/support/corpus';
 import { record, summarize, type Metric } from '../tests/support/perf';
 
@@ -63,6 +63,25 @@ test('opening a math-heavy note: compiles', async ({ carbon, page }) => {
   await expect(page.locator('.cm-content .cb-math svg').first()).toBeVisible();
   await page.waitForTimeout(500);
   results['compiles per math note open'] = summarize([(await page.evaluate(() => (window as any).__compiles)) - n], 'count');
+});
+
+test('the first use of fonts that are not loaded at launch', async ({ browser }) => {
+  const ms: number[] = [];
+  for (let i = 0; i < 8; i++) {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await bootPage(page, { files: { '/n/a.typ': 'start\n', '/n/fonts.typ': '#rect[*bold* _italic_ *_both_* `mono`]\n\nend\n' }, folder: '/n' });
+    ms.push(
+      await page.evaluate(async () => {
+        const t0 = performance.now();
+        [...document.querySelectorAll<HTMLElement>('#panel-files .tree-item')].find((e) => e.textContent?.trim() === 'fonts')!.click();
+        while (!document.querySelector('.cm-content .cb-block svg')) await new Promise((r) => requestAnimationFrame(r));
+        return performance.now() - t0;
+      }),
+    );
+    await context.close();
+  }
+  results['first use of four more fonts'] = summarize(ms, 'ms');
 });
 
 test('page preview after an edit', async ({ carbon, page }) => {
