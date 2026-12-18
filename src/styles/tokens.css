@@ -92,7 +92,7 @@
 
   --bg-shell: #070707;
   --bg-popover: #141414;
-  --selection: rgb(180 63 75 / 0.35);
+  --selection: oklch(0.95 0.012 85 / 0.22);
   --search-match: rgb(219 147 0 / 0.3);
   --overlay: rgb(0 0 0 / 0.55);
   --hairline: rgb(242 238 230 / 0.13);
@@ -130,7 +130,7 @@
 
   --bg-shell: #ececec;
   --bg-popover: #fff;
-  --selection: rgb(180 63 75 / 0.22);
+  --selection: rgb(56 120 230 / 0.22);
   --search-match: rgb(255 208 20 / 0.45);
   --overlay: rgb(11 11 11 / 0.2);
   --hairline: rgb(11 11 11 / 0.1);
