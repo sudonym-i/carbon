@@ -140,13 +140,7 @@ describe('parse: properties', () => {
   it('handles arbitrary unicode', () => {
     fc.assert(fc.property(fc.string({ unit: 'grapheme', maxLength: 100 }), (text) => void parse(text)), { numRuns: 500 });
   });
-
-  it('is linear-ish: a 200 KB note parses quickly', () => {
-    const big = '= Heading\nSome *strong* and _emph_ with $x^2$ and `raw`.\n#set text(red)\n- item\n'.repeat(2500);
-    const t0 = performance.now();
-    parse(big);
-    expect(performance.now() - t0).toBeLessThan(1000);
-  });
+  // The wall-clock check ("parses quickly") is in parse.slow.test.ts.
 });
 
 describe('reparse (incremental)', () => {

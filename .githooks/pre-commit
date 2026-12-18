@@ -1,0 +1,53 @@
+#!/bin/sh
+# The heavy, slow and machine-sensitive tests, run on the committer's machine.
+# CI (.github/workflows/test.yml) runs only the quick, stable ones: type checks,
+# unit, integration, the Typst compiler and the web version's own modules.
+#
+# Only the suites the staged files can affect run: Rust changes run the Rust
+# tests, the Python kernel its tests, anything in the frontend all the rest.
+# The tests see the working tree, unstaged changes included.
+#
+# Enabled by `pnpm install` (core.hooksPath). Also:
+#   pnpm test:local                     # every suite, whatever is staged
+#   CARBON_SKIP="perf e2e" git commit   # leave out some: slow typst e2e web perf rust py
+#   git commit --no-verify              # leave out all of them, once
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+
+if [ "${1:-}" = "--all" ]; then
+  frontend=1 rust=1 py=1
+else
+  changed=$(git diff --cached --name-only)
+  [ -n "$changed" ] || exit 0
+  touches() { printf '%s\n' "$changed" | grep -Eq "$1"; }
+  frontend=0 rust=0 py=0
+  # Docs, CI config, the product page and the Rust/Python sources don't touch the frontend.
+  printf '%s\n' "$changed" | grep -Evq '^(src-tauri/|product-page/|\.github/|\.claude/)|\.md$|^LICENSE$' && frontend=1
+  touches '^src-tauri/' && printf '%s\n' "$changed" | grep '^src-tauri/' | grep -vq '^src-tauri/kernel/' && rust=1
+  touches '^src-tauri/kernel/' && py=1
+fi
+
+skip=" ${CARBON_SKIP:-} "
+step() { # name, command...
+  name=$1; shift
+  case $skip in *" $name "*) echo "pre-commit: skipping $name"; return ;; esac
+  echo "pre-commit: $name"
+  start=$(date +%s)
+  if ! "$@"; then
+    echo "pre-commit: $name failed. Fix it, leave it out with CARBON_SKIP=\"$name\", or commit with --no-verify." >&2
+    exit 1
+  fi
+  echo "pre-commit: $name passed in $(( $(date +%s) - start ))s"
+}
+
+# Quickest first, so a failure shows up early.
+[ $py = 1 ] && step py pnpm test:py
+[ $rust = 1 ] && step rust pnpm test:rust
+if [ $frontend = 1 ]; then
+  step slow pnpm test:slow          # CPU-heavy property tests, wall-clock races
+  step typst pnpm check:typst       # every reference example; downloads Universe packages
+  step web pnpm test:web:e2e        # the built web version in Chromium and WebKit
+  step e2e pnpm test:e2e            # Chromium and WebKit
+  step perf pnpm perf               # timings against perf/budgets.json, strict
+fi
+exit 0

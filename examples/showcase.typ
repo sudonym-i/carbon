@@ -137,7 +137,7 @@ in the preview, and in the PDF.
 == Preview and export
 
 - ⌘E shows the note page by page, exactly as the PDF will look.
-- Pick a template: Article, Report, Two-column paper, Compact notes, Slides,
-  Manuscript, or Plain. The export dialog shows live thumbnails of each.
+- Pick a template: Plain, Two-column paper, Slides, Poster, Book, Worksheet or
+  Flashcards. The export dialog shows live thumbnails of each.
 - ⌘K opens the offline Typst reference, starting from the `#function` under the cursor.
 - ⌘, opens Typst settings: page, fonts, headings, figures and more, saved per folder.

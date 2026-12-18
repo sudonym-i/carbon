@@ -55,9 +55,9 @@ describe('real Typst compiler', () => {
       for (const m of pdf.matchAll(/\/FontName \/(?:[A-Z]{6}\+)?([A-Za-z0-9-]+)/g)) embedded.add(m[1]);
     }
     // What the defaults need: Libertinus Serif (Typst's default and most
-    // templates), New Computer Modern (Article, Two-column paper), the math
+    // templates), New Computer Modern (Two-column paper), the math
     // font (Typst uses its Book weight, even in bold headings) and DejaVu Sans
-    // Mono (code, and the Manuscript template's bold / italic text).
+    // Mono (code, including bold / italic code).
     const required = [
       'DejaVuSansMono', 'DejaVuSansMono-Bold', 'DejaVuSansMono-BoldOblique', 'DejaVuSansMono-Oblique',
       'LibertinusSerif-Bold', 'LibertinusSerif-BoldItalic', 'LibertinusSerif-Italic', 'LibertinusSerif-Regular',

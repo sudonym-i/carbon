@@ -21,6 +21,7 @@
     "web:deploy": "pnpm web:build && fly deploy web --ha=false",
     "check:typst": "node scripts/check-typst.mjs",
     "check:web": "node scripts/web-parity.mjs",
+    "icons": "node scripts/app-icons.mjs",
     "tauri": "tauri",
     "app": "tauri dev",
     "app:build": "tauri build",
@@ -32,14 +33,18 @@
     "test:coverage": "vitest run --project unit --project integration --coverage",
     "test:e2e": "playwright test --project chromium --project webkit",
     "test:web": "tsc --noEmit -p web && vitest run --project web && playwright test -c web/playwright.config.ts",
+    "test:web:e2e": "playwright test -c web/playwright.config.ts",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
     "test:py": "python3 -m unittest discover -s src-tauri/kernel/tests",
-    "test:all": "pnpm typecheck:tests && pnpm test && pnpm test:typst && pnpm test:e2e && pnpm test:web && pnpm test:rust && pnpm test:py",
+    "test:slow": "vitest run --project unit-slow --project integration-slow",
+    "test:local": "sh .githooks/pre-commit --all",
+    "test:all": "pnpm typecheck:tests && pnpm test && pnpm test:slow && pnpm test:typst && pnpm check:typst && pnpm test:e2e && pnpm test:web && pnpm test:rust && pnpm test:py",
     "typecheck:tests": "tsc --noEmit -p tsconfig.test.json",
     "perf": "vitest run --project perf && pnpm build && node scripts/bundle-size.mjs && pnpm perf:browser && node scripts/perf-report.mjs",
     "perf:browser": "CARBON_PERF=1 playwright test --project perf --project perf-webkit --workers 1",
     "perf:app": "tauri build --bundles app --config src-tauri/tauri.perf.conf.json && node scripts/launch-time.mjs",
-    "perf:report": "node scripts/perf-report.mjs"
+    "perf:report": "node scripts/perf-report.mjs",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

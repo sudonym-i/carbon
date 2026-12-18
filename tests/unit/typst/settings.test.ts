@@ -74,7 +74,7 @@ describe('templates', () => {
   it('ids are unique and lookup falls back to the first', () => {
     expect(new Set(templates.map((t) => t.id)).size).toBe(templates.length);
     expect(templateById('nope')).toBe(templates[0]);
-    expect(templateById('article').id).toBe('article');
+    expect(templateById('book').id).toBe('book');
   });
   it('preamble defines the note name, escaped', () => {
     const t = templates.find((x) => x.code)!;

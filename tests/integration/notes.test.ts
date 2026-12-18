@@ -73,12 +73,12 @@ describe('notes', () => {
   });
 
   it('rename keeps the note in its folder, carries the template choice, rejects clashes', async () => {
-    const app = await bootApp({ folder: '/n', files, store: { 'template:sub/c.typ:/n': 'article' } });
+    const app = await bootApp({ folder: '/n', files, store: { 'template:sub/c.typ:/n': 'book' } });
     await app.notes.openNote('sub/c.typ');
     expect(await app.notes.renameCurrent('Renamed')).toBe('Renamed');
     expect(app.fake.fs.exists('/n/sub/Renamed.typ')).toBe(true);
     expect(app.fake.fs.exists('/n/sub/c.typ')).toBe(false);
-    expect(localStorage.getItem('carbon:template:sub/Renamed.typ:/n')).toBe('article');
+    expect(localStorage.getItem('carbon:template:sub/Renamed.typ:/n')).toBe('book');
     expect(app.state.tabs.get().some((t) => t.path === 'sub/Renamed.typ')).toBe(true);
 
     await app.notes.openNote('a.typ');

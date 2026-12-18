@@ -58,8 +58,8 @@ instead of bundling Chromium.
   editor. Files from outside the folder are copied into `assets/`. Paths work
   as with the Typst CLI: relative to the note, or `/…` from the folder root.
 - **Page preview** (⌘E) shows the note exactly as the PDF will look, in a
-  template of your choice: Article, Report, Two-column paper, Compact notes,
-  Slides, Manuscript or Plain.
+  template of your choice: Plain, Two-column paper, Slides, Poster, Book,
+  Worksheet or Flashcards.
 - **PDF export** with a template picker and live thumbnails.
 - **Typst settings** (⌘,): page, text, paragraphs, headings, lists, equations,
   figures, tables and free-form custom rules, saved per folder.
@@ -71,6 +71,8 @@ instead of bundling Chromium.
   a single file; `.typ` files also open from Finder. The last folder and its
   tabs come back at launch, and edits made by other programs show up live.
 - Quick switcher, command palette, outline, tabs, zoom, and light / dark themes.
+- **App icons**: Carbon's element tile in seven versions, in the look of the
+  product page. Pick one with *Change app icon…* in the command palette (see [below](#app-icons)).
 
 Try [`examples/showcase.typ`](examples/showcase.typ) for a tour of the main
 features.
@@ -120,6 +122,19 @@ note with ⌘N. Notes save automatically.
 
 On Windows and Linux, use Ctrl in place of ⌘.
 
+### App icons
+
+Carbon's icon is its element tile, bare: a 6 and a large C in cream on black.
+The tile also comes framed with the atomic weight 12.011 (on black, on cream,
+on chalk paper and over the fresco), with the name in place of the weight, and
+bare in black on cream. To use one of those, open the command palette (⌘P) and choose *Change app icon…*. The choice applies at once and stays across launches:
+
+- **macOS**: in the Dock while Carbon is open. Finder, and the Dock when
+  Carbon isn't running, keep the standard icon, since changing the app bundle
+  would break its signature.
+- **Windows and Linux**: on Carbon's window and its taskbar button.
+- **Web version**: as the tab's icon.
+
 ## Python cells
 
 A fenced ` ```python ` raw block in a note is a runnable cell. Press ⇧↩ inside
@@ -149,6 +164,7 @@ never installs into a system Python.
 | Python environment | `.venv/` in the opened folder (only if you install packages) |
 | Inserted images | `assets/` in the opened folder |
 | Tabs, theme, recent folders | The app's local storage |
+| Your app icon | `app-icon.png` in the app's config folder (`~/Library/Application Support/dev.carbon.app` on macOS) |
 | Downloaded Typst packages | The app's IndexedDB |
 
 Carbon can only read and write folders and files you have opened through a
@@ -178,11 +194,13 @@ pnpm app            # run the desktop app with hot reload (Vite + Tauri)
 | `pnpm app:build` | Build a release bundle |
 | `pnpm dev` | Serve only the web UI on <http://localhost:5173>; opening files needs the desktop app |
 | `pnpm build` | Type-check and build the web UI into `dist/` |
-| `pnpm test` | Unit and integration tests |
+| `pnpm test` | Unit and integration tests (quick; what CI runs, with the Typst tests) |
+| `pnpm test:local` | The heavy and timing-sensitive suites the pre-commit hook runs (see [CONTRIBUTING.md](CONTRIBUTING.md#testing)) |
 | `pnpm test:e2e` | Browser tests of the web UI (Chromium + WebKit) |
 | `pnpm test:all` | Every test suite (see [CONTRIBUTING.md](CONTRIBUTING.md#testing)) |
 | `pnpm perf` | Performance measurements against `perf/budgets.json` |
 | `pnpm check:typst` | Compile every reference example, symbol, settings field and template with the bundled Typst compiler (0.14) |
+| `pnpm icons` | Draw the app icons again into `src/app-icons/` |
 | `pnpm check:web` | Check whether the desktop app and the web version have drifted apart; `--live` also checks the deployed site |
 | `cargo test --manifest-path src-tauri/Cargo.toml -- --ignored` | Python environment test; needs Python 3 and network access |
 
@@ -224,12 +242,16 @@ of the desktop app.
 | `src/app/lookup.ts` | Typst reference drawer |
 | `src/app/images.ts` | Image picker, paste, drag and drop |
 | `src/app/theme.ts`, `textSize.ts`, `ui.ts`, `dom.ts` | Theme, zoom, toasts and dialogs, DOM helpers |
+| `src/app/appIcons.ts`, `appIcon.ts`, `appIconDialog.ts` | The app icons, the user's choice, the picker |
+| `src/app-icons/` | The app icons at 512 px, drawn by `scripts/app-icons.mjs` |
 | `src/styles/` | Design tokens and component styles |
-| `src-tauri/src/` | Tauri shell: plugins, file-open handling, Python kernel processes |
+| `src-tauri/src/` | Tauri shell: plugins, file-open handling, the chosen app icon, Python kernel processes |
+| `src-tauri/icons/` | The default icon for each platform: `pnpm icons --default-out icon.png`, then `pnpm tauri icon icon.png` |
 | `src-tauri/kernel/carbon_kernel.py` | Python side of the cell kernel (JSON lines over stdio) |
 | `web/` | The web version: what it replaces, its tests and hosting |
 | `scripts/check-typst.mjs` | The `pnpm check:typst` script |
 | `scripts/web-parity.mjs` | The `pnpm check:web` script |
+| `scripts/app-icons.mjs` | The `pnpm icons` script: draws the seven app icons with headless Chromium |
 | `scripts/app-assets.mjs` | Packs the Typst compiler for a release build (run by `pnpm app:build`) |
 | `tests/`, `e2e/` | Unit, integration, Typst and performance tests; Playwright E2E tests |
 | `tests/support/fakeTauri/` | Fake Tauri backend used by integration and E2E tests |

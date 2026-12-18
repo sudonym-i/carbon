@@ -50,8 +50,11 @@ Then run the tests (see [Testing](#testing)):
 
 ```bash
 pnpm test        # unit + integration, a few seconds
-pnpm test:e2e    # browser tests (Chromium + WebKit)
 ```
+
+`pnpm install` enables a pre-commit hook (`.githooks/pre-commit`) that runs the
+heavy suites on your machine before each commit; see
+[Where tests run](#where-tests-run).
 
 Run `pnpm check:typst` whenever you touch `src/typst/ref/`,
 `src/typst/settings.ts` or `src/typst/templates.ts`: every example in the
@@ -64,16 +67,42 @@ behavior around the cursor is easy to break in ways a type check won't catch.
 
 | Command | What it covers | Needs |
 | --- | --- | --- |
-| `pnpm test` | Unit tests (`tests/unit/`) and integration tests (`tests/integration/`) | — |
+| `pnpm test` | Unit tests (`tests/unit/`) and integration tests (`tests/integration/`), except `*.slow.test.ts` | — |
+| `pnpm test:slow` | `*.slow.test.ts`: CPU-heavy property tests and tests that race the wall clock | — |
+| `pnpm test:local` | What the pre-commit hook runs, whatever is staged | All of the below |
 | `pnpm test:typst` | The real Typst compiler: snippets, page preview, PDF export, showcase under every template | — |
 | `pnpm test:e2e` | The web UI in Chromium and WebKit, driven by Playwright (`e2e/`) | `pnpm exec playwright install chromium webkit` |
-| `pnpm test:web` | The web version (`web/`): its file store, and a build of it in Chromium and WebKit | Playwright Chromium and WebKit |
+| `pnpm test:web` | The web version (`web/`): its file store, and a build of it in Chromium and WebKit (`pnpm test:web:e2e` for the browser part alone) | Playwright Chromium and WebKit |
 | `pnpm test:rust` | Interpreter and virtualenv resolution in `src-tauri/src/kernel.rs` | — |
 | `pnpm test:py` | The Python kernel's JSON-lines protocol | Python 3 (matplotlib optional) |
 | `pnpm test:coverage` | Unit + integration with a coverage report in `coverage/` | — |
 | `pnpm perf` | Timings and sizes in `perf/results/`, checked against `perf/budgets.json` | Playwright Chromium and WebKit |
 | `pnpm perf:app` | Launch times, size and memory of the real release app (macOS), built as a separate "Carbon Perf" | Rust |
 | `pnpm test:all` | Everything above except perf | All of the above |
+
+### Where tests run
+
+CI runs only what is quick and gives the same answer on every machine:
+`pnpm build`, `pnpm typecheck:tests`, `pnpm test:coverage`, `pnpm test:typst`
+and the web version's unit tests. Everything heavy, slow or sensitive to the
+machine's speed runs in the pre-commit hook instead, on the committer's
+machine, for the parts the staged files can affect:
+
+| Staged | Runs |
+| --- | --- |
+| `src-tauri/kernel/` | `pnpm test:py` |
+| the rest of `src-tauri/` | `pnpm test:rust` |
+| anything else but docs, `.github/` and `product-page/` | `pnpm test:slow`, `pnpm check:typst` (needs the network), `pnpm test:web:e2e`, `pnpm test:e2e`, `pnpm perf` |
+
+Close other heavy programs before committing: `pnpm perf` is strict. To leave
+out suites once, `CARBON_SKIP="perf e2e" git commit` (names: `slow typst web e2e
+perf rust py`), or `git commit --no-verify` for all of them. The hook tests the
+working tree, so unstaged changes count too. Actions > test > Run workflow runs
+everything on a CI runner, with perf only reported.
+
+A new test goes in a `*.slow.test.ts` file when it takes more than a second or
+so, or when its result depends on timing (a fixed sleep against a debounce, a
+wall-clock budget).
 
 **No Tauri in tests.** Integration and E2E tests run the real frontend against
 a fake Tauri backend (`tests/support/fakeTauri/`): an in-memory disk, scripted
@@ -99,9 +128,9 @@ paint, equation render, note switch, page preview, and the app under load (a
 2,000-note folder, a 200-page note, slow figures, chatty cells). `pnpm perf:report` prints the table;
 `node scripts/perf-report.mjs --save-baseline` stores a baseline to compare
 later runs with. Close other heavy programs first: the time budgets are
-1.5x to 3x what an idle M-series Mac measures, and CI only reports them. CI does
-fail on `$counts` (IPC calls per save, compiles per note open, data per
-preview, startup script size), which are the same on every machine. Raise a
+1.5x to 3x what an idle M-series Mac measures. The pre-commit hook runs it,
+and fails on those budgets and on `$counts` (IPC calls per save, compiles per
+note open, data per preview, startup script size). Raise a
 budget in `perf/budgets.json` only with a reason in the pull request.
 
 ## Code style

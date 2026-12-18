@@ -41,9 +41,9 @@ describe('typst', () => {
     await render.renderMath('$cached$', style, '');
     results['math cached'] = summarize(await time(() => render.renderMath('$cached$', style, ''), 50), 'ms');
   });
-  it('page preview of showcase.typ (article)', async () => {
+  it('page preview of showcase.typ (two-column paper)', async () => {
     render.setAssetLoader(async () => PNG);
-    const tpl = templatePreamble(templateById('article'), 'showcase');
+    const tpl = templatePreamble(templateById('paper'), 'showcase');
     let pages = 0;
     results['pages showcase'] = summarize(
       await time(async () => {
@@ -76,7 +76,7 @@ describe('typst', () => {
     results['svg size table block'] = summarize(['svg' in b ? b.svg.length / 1024 : 0], 'KB');
   });
   it('page preview of a 20-page document', async () => {
-    const tpl = templatePreamble(templateById('article'), 'long');
+    const tpl = templatePreamble(templateById('paper'), 'long');
     const long = note(60_000); // unique labels, unlike repeating showcase.typ
     let pages = 0;
     let size = 0;

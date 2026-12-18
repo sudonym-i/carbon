@@ -12,6 +12,7 @@ import { displayName, files, reading, view } from './state';
 import { toggleSpellcheck } from './spellcheck';
 import { resetZoom, zoomIn, zoomOut } from './textSize';
 import { toggleTheme } from './theme';
+import { openAppIconPicker } from './appIcon';
 import { toast } from './ui';
 import { clearOutputs, interrupt, restartKernel } from '../python/run';
 import { runAllCommand, runCellCommand } from '../python/status';
@@ -40,6 +41,7 @@ const staticCommands: Item[] = [
   { group: 'View', label: 'Close tab', icon: icons.x, run: () => closeTab() },
   { group: 'View', label: 'Toggle preview (as exported to PDF)', icon: icons.book, keys: '⌘E', run: toggleReading },
   { group: 'View', label: 'Toggle light / dark theme', icon: icons.contrast, run: toggleTheme },
+  { group: 'View', label: 'Change app icon…', icon: icons.image, run: openAppIconPicker },
   { group: 'View', label: 'Toggle spellcheck', icon: icons.check, run: toggleSpellcheck },
   { group: 'View', label: 'Toggle sidebar', icon: icons.sidebar, keys: '⌘S', run: toggleSidebar },
   { group: 'View', label: 'Show outline', icon: icons.outline, run: () => showTab('outline') },

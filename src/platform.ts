@@ -14,3 +14,8 @@ export const NEW_NOTE_KEYS: string = '⌘N';
 
 /** What happens to deleted notes and folders, after “This note …”. */
 export const DELETED: string = `will be moved to the ${/Win/i.test(navigator.platform) ? 'Recycle Bin' : 'Trash'}.`;
+
+/** Where the app icon the user picks shows, after “Your choice shows ”. */
+export const APP_ICON_SHOWN: string = /Mac/.test(navigator.platform)
+  ? 'in the Dock while Carbon is open. Finder keeps the standard icon.'
+  : 'on Carbon’s window and its taskbar button.';

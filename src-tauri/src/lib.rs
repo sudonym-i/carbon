@@ -1,5 +1,6 @@
 #[cfg(target_os = "macos")]
 mod alloc;
+mod app_icon;
 mod boot;
 mod compiler;
 mod kernel;
@@ -120,6 +121,7 @@ pub fn run() {
       launch_milestones,
       take_opened_paths,
       open_folder,
+      app_icon::set_app_icon,
       boot::boot,
       scan::scan_folder,
       trash_bin::trash_path,
@@ -135,6 +137,7 @@ pub fn run() {
       kernel::kernel_shutdown_all
     ])
     .setup(|app| {
+      app_icon::restore(app.handle());
       // Created hidden, so it first appears at the size it had last time.
       if let Some(window) = app.get_webview_window("main") {
         window.show()?;

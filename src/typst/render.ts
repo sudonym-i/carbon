@@ -530,12 +530,82 @@ export const compilerWorks = (): Promise<boolean> => schedule('document', async 
 export const renderBlock = (src: string, style: RenderStyle, preamble: string): Promise<RenderResult> => compileSvg(blockRules(style, preamble), src);
 
 /**
+ * Keeps images without a size of their own to 40% of the page height. The
+ * editor inserts bare `#image("…")` lines, and at its natural size a
+ * screenshot or photo fills a whole page, leaving the rest of the previous
+ * page empty. An image given a width or height, here or by a `set image` rule,
+ * keeps it. The limit is the page's, not the space left on it (which is what
+ * `layout` measures), so an image low on a page is not shrunk to fit. Pages of
+ * unlimited height (none in exports) are left alone.
+ */
+export const IMAGE_RULES = `#show image: it => layout(size => {
+  let sized = it.at("width", default: auto) != auto or it.at("height", default: auto) != auto
+  if sized or type(page.height) != length { return it }
+  let limit = page.height * 40%
+  if measure(it, width: size.width).height <= limit { it } else { block(height: limit, breakable: false, it) }
+})`;
+
+/**
+ * Even spacing around headings in exports. They come after the template, so
+ * they see its spacing, and before the folder settings and the note's own
+ * rules, which can still override them.
+ *
+ * - The editor's paragraph spacing (SPACING_RULES) is wider than the space
+ *   Typst leaves above a heading, which would sit a heading nearer the
+ *   paragraph before it than paragraphs are to each other. A heading gets at
+ *   least 1.4 times the paragraph spacing above it; a template asking for
+ *   more keeps it.
+ * - The editor's tall line spacing would spread a heading that wraps; a
+ *   heading's lines are kept at Typst's usual 0.65em.
+ * - Where two blocks meet, Typst keeps the larger of the space below the
+ *   first and above the second, and blocks (quotes, code, tables, figures)
+ *   have at least the paragraph spacing above them, quotes more. So a heading
+ *   sat close to a paragraph after it but a full paragraph gap away from a
+ *   quote or code block, and a quote before a heading pushed it down. Each of
+ *   these blocks is wrapped in one with the paragraph spacing, and at least
+ *   1em so it stands apart where paragraphs are set close together, and none
+ *   above it right after a heading, which leaves the heading's own spacing.
+ *   Its own spacing falls away at the edges of the wrapper. Wrapping, not a
+ *   set rule, so blocks inside it keep theirs. Not every kind of block: Typst
+ *   makes many of its own, and a rule on all of them made long notes a
+ *   quarter slower to compile.
+ */
+export const HEADING_RULES = `#let carbon-after-heading = state("carbon-after-heading", false)
+#show heading: it => context {
+  let floor = par.spacing * 1.4
+  let low = type(block.above) == length and block.above.to-absolute() < floor.to-absolute()
+  set block(above: floor) if low
+  set par(leading: 0.65em) if par.leading.to-absolute() > 0.65em.to-absolute()
+  it
+  carbon-after-heading.update(true)
+}
+#let carbon-done(it) = { carbon-after-heading.update(false); it }
+#let carbon-space(it) = context {
+  let after = carbon-after-heading.get()
+  // Code is set at 0.8em, and lengths in em here are in its size: scale back to the text around it.
+  let scale = if it.func() == raw { 1 / 0.8 } else { 1 }
+  let space = calc.max(par.spacing.to-absolute(), 1em.to-absolute()) * scale
+  carbon-after-heading.update(false)
+  block(above: if after { 0pt } else { space }, below: space, it)
+}
+#show par: carbon-done
+#show list: carbon-done
+#show enum: carbon-done
+#show terms: carbon-done
+#show math.equation.where(block: true): carbon-done
+#show quote.where(block: true): carbon-space
+#show raw.where(block: true): carbon-space
+#show table: carbon-space
+#show figure: carbon-space
+#show grid: carbon-space`;
+
+/**
  * The document exactly as it will be exported: template, then vault defaults,
  * then the note's own setup. Later rules win, so the folder settings and the
  * note can still override the template.
  */
 function exportSource(src: string, templateCode: string): string {
-  return [SPACING_RULES, templateCode, defaults.export, src].filter(Boolean).join('\n');
+  return [SPACING_RULES, IMAGE_RULES, templateCode, HEADING_RULES, defaults.export, src].filter(Boolean).join('\n');
 }
 
 /** Everything the exported document depends on, as a key: two equal ones look the same. */
