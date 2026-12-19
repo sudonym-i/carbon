@@ -335,6 +335,14 @@ describe('gaps beside headings, whatever the neighbour', () => {
     }
   });
 
+  it.each(templates.map((t) => [t.id] as const))('%s: inline math broken into rows starts as far under a heading as text does', async (id) => {
+    const L = await lastPage('Before.\n\n== Head\n\nNext.', id);
+    const base = gap(L[L.length - 2], L[L.length - 1]);
+    const M = await lastPage('Before.\n\n== Head\n\n$N \\\nM \\\nO$', id);
+    const below = gap(M[M.length - 4], M[M.length - 3]);
+    expect(Math.abs(below - base), `first row after a heading: ${below.toFixed(1)} vs ${base.toFixed(1)}`).toBeLessThanOrEqual(1);
+  });
+
   it.each(templates.map((t) => [t.id] as const))('%s: the space above a heading is the same for every kind of block before it', async (id) => {
     const L = await lastPage('Before.\n\n== Head\n\nAfter.', id);
     const base = gap(L[L.length - 3], L[L.length - 2]);

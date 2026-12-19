@@ -426,8 +426,21 @@ const asRender = (r: CompileResult): RenderResult => ('error' in r ? r : 'svg' i
  * ~0.7em cap height a 0.97em leading gives 1.65em baseline to baseline; the
  * paragraph gap mirrors the blank line between paragraphs in the editor.
  * Comes before vault defaults and the note's own rules, so both can override it.
+ *
+ * An inline equation broken into rows with `\` (as `$a \ b$`, without the
+ * spaces that make it a block) reserves too little room above its first
+ * row, which then rises out of its line and over a heading just above it,
+ * the more so the larger the leading. Each row is set as an equation of its
+ * own on its own line of the paragraph instead, spaced like the text. Rows
+ * lined up with `&` must stay one equation, and still rise. (A `set par` on
+ * inline equations, to tighten their rows, breaks the paragraph around them.)
  */
-const SPACING_RULES = '#set par(leading: 0.97em, spacing: 1.9em)';
+const SPACING_RULES = `#set par(leading: 0.97em, spacing: 1.9em)
+#show math.equation.where(block: false): it => {
+  let b = it.body
+  if b.func() != [].func() or linebreak() not in b.children or b.children.any(c => c.func() == $&$.body.func()) { return it }
+  b.children.split(linebreak()).filter(r => not r.all(c => c == [ ])).map(r => math.equation(block: false, r.join())).join(linebreak())
+}`;
 
 /** Containers whose `fill` paints a background behind their text. */
 const FILLED = ['block', 'box', 'rect', 'square', 'circle', 'ellipse', 'highlight'];
