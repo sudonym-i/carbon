@@ -5,7 +5,7 @@
  * Paths handed to and from a vault are relative to `root`, with `/` separators.
  */
 import { invoke } from '@tauri-apps/api/core';
-import { exists, mkdir, readFile, readTextFile, rename, writeFile, writeTextFile } from '@tauri-apps/plugin-fs';
+import { exists, mkdir, readFile, readTextFile, rename, writeFile } from '@tauri-apps/plugin-fs';
 
 export interface Listing {
   files: string[];
@@ -35,6 +35,9 @@ export interface Vault {
   /** Move a folder and everything in it to the system trash. */
   removeDir(path: string): Promise<void>;
 }
+
+/** Replaces the file in one step, so a crash midway cannot leave half a note (src-tauri/src/save.rs). */
+const writeText = (abs: string, text: string) => invoke<void>('write_note', new TextEncoder().encode(text), { headers: { path: encodeURIComponent(abs) } });
 
 const trash = (abs: string) => invoke<void>('trash_path', { path: abs });
 
@@ -95,7 +98,7 @@ export class FolderVault implements Vault {
     }
   }
   write(path: string, content: string) {
-    return this.writing(path, () => writeTextFile(this.abs(path), content));
+    return this.writing(path, () => writeText(this.abs(path), content));
   }
   readBytes(path: string) {
     return readFile(this.abs(path));
@@ -149,7 +152,7 @@ export class FileVault implements Vault {
   }
   async write(path: string, content: string) {
     this.check(path);
-    await writeTextFile(this.path, content);
+    await writeText(this.path, content);
   }
   abs(path: string) {
     return join(this.root, path);

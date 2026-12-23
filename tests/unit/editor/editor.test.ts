@@ -412,3 +412,16 @@ describe('render style of kept notes', () => {
     expect(vi.mocked(renderMath).mock.calls.map((c) => c[1].color)).toEqual(['#123456']);
   });
 });
+
+describe('notes without any markup', () => {
+  // CodeMirror has one empty decoration set for all of them.
+  const mk = (doc: string) => EditorState.create({ doc, extensions: editorExtensions(() => {}) });
+
+  it('stay editable while a longer one is open', () => {
+    const short = mk('short');
+    mk('plain prose\n'.repeat(3000) + '\n= Far heading\n');
+    expect(outline(short)).toEqual([]);
+    const typed = short.update({ changes: { from: 5, insert: ' one\n\n= Title' } }).state;
+    expect(outline(typed).map((h) => h.title)).toEqual(['Title']);
+  });
+});

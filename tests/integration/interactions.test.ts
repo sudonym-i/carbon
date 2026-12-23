@@ -166,7 +166,7 @@ describe('trash', () => {
     await confirm();
     await done;
     expect(app.fake.trashed).toEqual(['/n/a.typ']);
-    const writes = app.fake.calls.findIndex((c) => c.cmd === 'plugin:fs|write_text_file');
+    const writes = app.fake.calls.findIndex((c) => c.cmd === 'write_note');
     expect(writes).toBeGreaterThan(-1);
     expect(writes).toBeLessThan(app.fake.calls.findIndex((c) => c.cmd === 'trash_path'));
   });

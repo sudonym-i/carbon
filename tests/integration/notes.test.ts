@@ -124,6 +124,66 @@ describe('notes', () => {
     expect(app.toasts().join()).toMatch(/Could not save note.*Permission denied/);
     app.fake.fs.write = write;
   });
+
+  it('a save that failed is made up for on the next switch', async () => {
+    const app = await bootApp({ folder: '/n', files });
+    const write = app.fake.fs.write.bind(app.fake.fs);
+    app.fake.fs.write = () => {
+      throw new Error('No space left on device');
+    };
+    app.type('x');
+    await until(() => app.state.saveStatus.get() === 'Save failed');
+    expect(await app.notes.saveBeforeQuit()).toBe(false);
+    expect(await app.notes.saveBeforeQuit()).toBe(true); // told once: the user may leave
+    app.fake.fs.write = write;
+    await app.notes.openNote('b.typ');
+    expect(app.fake.fs.readText('/n/a.typ')).toBe('= A\nx');
+  });
+
+  it('quitting and leaving the window save at once', async () => {
+    const app = await bootApp({ folder: '/n', files });
+    app.type('x');
+    app.fake.emit('save-before-quit', null);
+    await until(() => app.fake.quits.length);
+    expect(app.fake.quits).toEqual([true]);
+    expect(app.fake.fs.readText('/n/a.typ')).toBe('= A\nx');
+    app.type('z');
+    void app.notes.flushSave();
+    expect(app.fake.calls.at(-1)!.cmd).toBe('write_note'); // started at once, as a closing page needs
+    await app.notes.flushSave();
+    app.type('y');
+    window.dispatchEvent(new Event('blur'));
+    await app.notes.flushSave();
+    expect(app.fake.fs.readText('/n/a.typ')).toBe('= A\nxzy');
+  });
+
+  it.each(['rename', 'move'])('typing during a %s goes to the new path', async (how) => {
+    const app = await bootApp({ folder: '/n', files });
+    await app.notes.openNote('a.typ');
+    const v = app.state.vault.get()!;
+    const rename = v.rename.bind(v);
+    const wait = () => new Promise((r) => setTimeout(r, 20));
+    v.rename = async (from, to) => {
+      await wait();
+      await rename(from, to);
+    };
+    const done = how === 'rename' ? app.notes.renameCurrent('z') : app.notes.moveItem('a.typ', 'sub/');
+    await new Promise((r) => setTimeout(r, 5));
+    app.type('typed');
+    const saved = app.notes.flushSave(); // asked for before the move is over
+    await done;
+    await saved;
+    expect(app.fake.fs.exists('/n/a.typ')).toBe(false);
+    expect(app.fake.fs.readText(how === 'rename' ? '/n/z.typ' : '/n/sub/a.typ')).toBe('= A\ntyped');
+  });
+
+  it('plain notes of different lengths can be edited in turn', async () => {
+    const app = await bootApp({ folder: '/n', files: { '/n/a.typ': 'short', '/n/b.typ': 'just some plain prose\n'.repeat(5) } });
+    await app.notes.openNote('b.typ');
+    await app.notes.openNote('a.typ');
+    app.type(' one');
+    expect(app.view().state.doc.toString()).toBe('short one');
+  });
 });
 
 describe('outside changes', () => {
@@ -134,6 +194,19 @@ describe('outside changes', () => {
     const { undo } = await import('@codemirror/commands');
     undo(app.view());
     expect(app.view().state.doc.toString()).toBe('= A\n');
+  });
+
+  it('an outside edit leaves the cursor where it was', async () => {
+    const doc = 'line\n'.repeat(50);
+    const app = await bootApp({ folder: '/n', files: { '/n/a.typ': doc } });
+    app.view().dispatch({ selection: { anchor: 100 } });
+    app.fake.fs.externalWrite('/n/a.typ', `new\n${doc}end 😀`);
+    await until(() => app.view().state.doc.toString().endsWith('😀'));
+    // Text before and after changed, so they are one stretch around the cursor; then only after it.
+    app.view().dispatch({ selection: { anchor: 100 } });
+    app.fake.fs.externalWrite('/n/a.typ', `new\n${doc}end 😁`);
+    await until(() => app.view().state.doc.toString().endsWith('😁'));
+    expect(app.view().state.selection.main.head).toBe(100);
   });
 
   it('our own writes do not bounce back', async () => {

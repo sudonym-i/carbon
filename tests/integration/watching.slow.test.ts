@@ -21,7 +21,7 @@ describe('folder watching', () => {
       app.type('more');
       await until(() => app.fake.fs.readText('/n/a.typ').includes('more'));
     });
-    expect(calls).toContain('write_text_file');
+    expect(calls).toContain('write_note');
     expect(calls).not.toContain('scan_folder');
     expect(calls.length).toBeLessThanOrEqual(3);
   });

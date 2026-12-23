@@ -10,4 +10,3 @@ export const readTextFile = async (path: string) => new TextDecoder().decode(awa
 export async function writeFile(path: string, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
   if (!writeDownload(path, bytes)) await store.write(path, bytes);
 }
-export const writeTextFile = (path: string, text: string) => store.write(path, new TextEncoder().encode(text));

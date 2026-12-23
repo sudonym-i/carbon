@@ -16,8 +16,8 @@ const states = new Map<string, EditorState>(); // keeps undo history & cursor pe
 /** What Carbon last wrote to / read from each file, to tell our own writes from outside edits. */
 const known = new Map<string, string>();
 let saveTimer: number | undefined;
-/** Unsaved edits: the note's latest state, read out only when the save runs. */
-let pendingSave: { path: string; state: EditorState } | null = null;
+/** Unsaved edits, by note: its latest state, read out only when the save runs. An entry stays until it is on disk. */
+const unsaved = new Map<string, EditorState>();
 let applyingExternal = false;
 
 function newState(doc: string) {
@@ -30,31 +30,103 @@ function onEditorChange(state: EditorState, docChanged: boolean) {
   if (!docChanged || !path) return;
   editorState.set(state);
   if (applyingExternal) return; // the change came from disk; nothing to save
-  pendingSave = { path, state };
+  unsaved.set(path, state);
   saveStatus.set(SAVING);
-  clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(flushSave, 400);
+  saveIn(SAVE_DELAY);
 }
 
-async function write(path: string, content: string) {
+/** How long typing must pause before it is saved. */
+const SAVE_DELAY = 400;
+/** After a save failed (a drive that went away, a full disk), when to try again. */
+const RETRY_DELAY = 5000;
+
+function saveIn(ms: number) {
+  clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(flushSave, ms);
+}
+
+/**
+ * Writes, renames and deletes run one after another. A save asked for while a
+ * note is being renamed then finds its new path, instead of bringing the old
+ * file back. A job must not wait for another one.
+ */
+let lastJob: Promise<unknown> = Promise.resolve();
+let jobs = 0;
+function inTurn<T>(job: () => Promise<T>): Promise<T> {
+  // With nothing to wait for, it starts right away: a web page being closed has no later.
+  const run = jobs ? lastJob.then(job) : job();
+  jobs++;
+  const done = () => void jobs--;
+  lastJob = run.then(done, done);
+  return run;
+}
+
+/** Write a file as part of a job. */
+async function writeNow(path: string, content: string) {
+  const before = known.get(path);
   known.set(path, content);
-  await requireVault().write(path, content);
-}
-
-/** Write what was typed last, without waiting for the pause. */
-export async function flushSave() {
-  clearTimeout(saveTimer);
-  const job = pendingSave;
-  pendingSave = null;
-  if (!job || !vault.get()) return;
   try {
-    await write(job.path, job.state.doc.toString());
-    saveStatus.set('Saved');
+    await requireVault().write(path, content);
   } catch (e) {
-    saveStatus.set('Save failed');
-    toast(String((e as Error).message ?? e), { kind: 'error', title: 'Could not save note' });
+    if (before === undefined) known.delete(path);
+    else known.set(path, before);
+    throw e;
   }
 }
+
+const write = (path: string, content: string) => inTurn(() => writeNow(path, content));
+
+/** Write a note's unsaved edits as part of a job. Typing that comes in meanwhile stays unsaved. */
+async function saveNow(path: string, state: EditorState) {
+  await writeNow(path, state.doc.toString());
+  if (unsaved.get(path) === state) unsaved.delete(path);
+}
+
+/** The user was told that saving fails; not again until it works. */
+let toldFailing = false;
+
+/** Write what was typed last, without waiting for the pause. False when something could not be saved: it is tried again. */
+export function flushSave(): Promise<boolean> {
+  clearTimeout(saveTimer);
+  return inTurn(async () => {
+    if (!vault.get()) return true;
+    let error: unknown;
+    let failed = false;
+    for (const [path, state] of [...unsaved]) {
+      try {
+        await saveNow(path, state);
+      } catch (e) {
+        failed = true;
+        error = e;
+      }
+    }
+    if (failed) {
+      saveStatus.set('Save failed');
+      if (!toldFailing) toast(String((error as Error)?.message ?? error), { kind: 'error', title: 'Could not save note' });
+      toldFailing = true;
+      saveIn(RETRY_DELAY);
+      return false;
+    }
+    toldFailing = quitRefused = false;
+    if (!unsaved.size && saveStatus.get() !== '') saveStatus.set('Saved');
+    return true;
+  });
+}
+
+/** Quitting was put off once because of edits that cannot be saved. */
+let quitRefused = false;
+
+/** Save before Carbon quits. False to stay open: something is not saved, and the user has not been told yet. */
+export async function saveBeforeQuit(): Promise<boolean> {
+  if (!unsaved.size) return true;
+  if ((await flushSave()) || quitRefused) return true;
+  quitRefused = true;
+  toast('Your last edits could not be saved. Quit again to close Carbon without them.', { kind: 'error', title: 'Not saved' });
+  return false;
+}
+
+// Leaving Carbon, or a page of the web version: don't wait for the pause.
+for (const event of ['blur', 'beforeunload']) window.addEventListener(event, () => unsaved.size && void flushSave());
 
 const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
@@ -127,7 +199,8 @@ export function updateNote(path: string, spec: (state: EditorState) => Transacti
   const tr = state.update(s);
   states.set(path, tr.state);
   if (tr.docChanged) {
-    write(path, tr.state.doc.toString()).catch((e) => toast(String((e as Error).message ?? e), { kind: 'error', title: 'Could not save note' }));
+    unsaved.set(path, tr.state);
+    void flushSave();
   }
   return true;
 }
@@ -166,7 +239,7 @@ async function show(path: string | null): Promise<boolean> {
 }
 
 async function showNow(path: string | null, superseded: () => boolean): Promise<boolean> {
-  if (pendingSave) await flushSave();
+  if (unsaved.size) await flushSave();
   if (superseded()) return false;
   saveStatus.set('');
   const ready = preread;
@@ -330,32 +403,17 @@ export async function renameCurrent(name: string): Promise<string> {
     return displayName(from);
   }
   const v = requireVault();
-  pendingSave = null;
-  clearTimeout(saveTimer);
   const before = view().state;
   try {
-    await write(from, before.doc.toString());
-    await v.rename(from, to);
+    await inTurn(async () => {
+      await saveNow(from, noteState(from) ?? before);
+      await v.rename(from, to);
+      remap((p) => (p === from ? to : null));
+    });
   } catch (e) {
     toast(String((e as Error).message ?? e), { kind: 'error', title: 'Could not rename' });
     return displayName(from);
   }
-  known.set(to, known.get(from) ?? '');
-  known.delete(from);
-  // Another note may have been opened meanwhile: that one stays.
-  const showing = current.get() === from;
-  states.set(to, showing ? view().state : (states.get(from) ?? before));
-  states.delete(from);
-  if (showing) store.set(vaultKey('last'), to);
-  // Keep the note's template choice (read when `current` changes below).
-  const tpl = store.get(vaultKey(`template:${from}`));
-  if (tpl) {
-    store.set(vaultKey(`template:${to}`), tpl);
-    store.remove(vaultKey(`template:${from}`));
-  }
-  tabs.set(tabs.get().map((t) => (t.path === from ? { ...t, path: to } : t)));
-  saveTabs();
-  if (showing) current.set(to);
   await refreshFiles();
   return name;
 }
@@ -421,9 +479,20 @@ export async function createFolder(dir: string, name: string): Promise<string> {
   return path;
 }
 
+/** Gives the new path of a note that moved, or null for one that did not. */
+export type Moved = (path: string) => string | null;
+/** Told when notes move, for what other modules keep per note (set by python/run.ts). */
+let onMoved: (moved: Moved) => void = () => {};
+export function setOnMoved(fn: typeof onMoved) {
+  onMoved = fn;
+}
+
 /** Carry everything Carbon keeps per note over to its new path after a move. */
-function remap(moved: (path: string) => string | null) {
-  for (const map of [known, states] as Map<string, unknown>[]) {
+function remap(moved: Moved) {
+  const showing = current.get();
+  if (showing) states.set(showing, view().state);
+  onMoved(moved);
+  for (const map of [known, states, unsaved] as Map<string, unknown>[]) {
     const entries = [...map].flatMap(([k, val]) => {
       const to = moved(k);
       return to ? [[k, to, val] as const] : [];
@@ -472,25 +541,24 @@ export async function moveItem(from: string, toDir: string): Promise<string> {
     return '';
   }
   // Write unsaved typing first, so it lands in the note before it moves.
-  if (pendingSave) await flushSave();
+  if (unsaved.size) await flushSave();
+  const prefix = `${from}/`;
   try {
-    await v.rename(from, to);
+    await inTurn(async () => {
+      await v.rename(from, to);
+      remap((p) => (p === from ? to : isDir && p.startsWith(prefix) ? to + p.slice(from.length) : null));
+    });
   } catch (e) {
     toast(String((e as Error).message ?? e), { kind: 'error', title: 'Could not move' });
     return '';
   }
-  const prefix = `${from}/`;
-  remap((p) => (p === from ? to : isDir && p.startsWith(prefix) ? to + p.slice(from.length) : null));
   await refreshFiles();
   return to;
 }
 
 /** Forget an open note that is gone from disk (state, template choice, tabs). */
 async function forget(path: string) {
-  if (pendingSave?.path === path) {
-    pendingSave = null;
-    clearTimeout(saveTimer);
-  }
+  unsaved.delete(path);
   store.remove(vaultKey(`template:${path}`));
   states.delete(path);
   known.delete(path);
@@ -507,9 +575,9 @@ export async function deleteNote(path: string) {
   });
   if (!ok) return focusEditor();
   // The last keystrokes go along: the note can come back from the trash.
-  if (pendingSave?.path === path) await flushSave();
+  if (unsaved.has(path)) await flushSave();
   try {
-    await requireVault().remove(path);
+    await inTurn(() => requireVault().remove(path));
   } catch (e) {
     toast(String((e as Error).message ?? e), { kind: 'error', title: 'Could not delete' });
     return;
@@ -539,15 +607,15 @@ export async function deleteFolder(dir: string) {
   });
   if (!ok) return focusEditor();
   // Save now: later, it would recreate a note inside the folder.
-  if (pendingSave?.path.startsWith(prefix)) await flushSave();
+  if ([...unsaved.keys()].some((p) => p.startsWith(prefix))) await flushSave();
   try {
-    await requireVault().removeDir(dir);
+    await inTurn(() => requireVault().removeDir(dir));
   } catch (e) {
     toast(String((e as Error).message ?? e), { kind: 'error', title: 'Could not delete' });
     return;
   }
   await refreshFiles();
-  const open = new Set([...notes, ...states.keys(), ...tabs.get().map((t) => t.path)].filter((p): p is string => !!p?.startsWith(prefix)));
+  const open = new Set([...notes, ...states.keys(), ...unsaved.keys(), ...tabs.get().map((t) => t.path)].filter((p): p is string => !!p?.startsWith(prefix)));
   for (const p of open) await forget(p);
 }
 
@@ -593,7 +661,9 @@ function changesListing(v: Vault, abs: string, kind: ReturnType<typeof changeKin
   const rel = toRel(v, abs);
   if (rel === null) return kind !== 'content'; // the folder itself
   if (unlisted(rel)) return false;
-  if (isListed(rel)) return kind === 'moved';
+  // Saving replaces the file, which looks like a move. An open note is read
+  // again anyway, which tells if it is gone.
+  if (isListed(rel)) return kind === 'moved' && !states.has(rel);
   return kind !== 'content' || rel.endsWith('.typ');
 }
 
@@ -603,6 +673,20 @@ async function closeGone(rel: string) {
   known.delete(rel);
   for (const t of tabs.get().filter((t) => t.path === rel)) await closeTab(t.id);
   toast(`“${displayName(rel)}” was deleted or moved outside Carbon.`, { title: 'Note closed' });
+}
+
+/** The one stretch of text that differs between two versions, as a change to the first. */
+function difference(a: string, b: string): { from: number; to: number; insert: string } {
+  const max = Math.min(a.length, b.length);
+  let start = 0;
+  while (start < max && a[start] === b[start]) start++;
+  let end = 0;
+  while (end < max - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+  // Not through the middle of an emoji or other surrogate pair.
+  const splits = (s: string, at: number) => /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(s.slice(at - 1, at + 1));
+  if (splits(a, start) || splits(b, start)) start--;
+  if (splits(a, a.length - end) || splits(b, b.length - end)) end--;
+  return { from: start, to: a.length - end, insert: b.slice(start, b.length - end) };
 }
 
 /** Bring Carbon in line with changes made on disk by something else. */
@@ -618,7 +702,7 @@ async function onDiskChange(v: Vault, paths: string[], listing: boolean) {
       await closeGone(rel);
       continue;
     }
-    if (pendingSave?.path === rel) continue; // unsaved typing wins; it will be written shortly
+    if (unsaved.has(rel)) continue; // unsaved typing wins; it will be written shortly
     let disk: string;
     try {
       disk = await v.read(rel);
@@ -632,10 +716,11 @@ async function onDiskChange(v: Vault, paths: string[], listing: boolean) {
     if (!state || disk === known.get(rel) || disk === state.doc.toString()) continue;
     known.set(rel, disk);
     if (rel === current.get()) {
-      // Replace in place so undo can step back to the previous version.
+      // Replace in place so undo can step back to the previous version, and
+      // only what differs, so the cursor and the rest of the note stay put.
       applyingExternal = true;
       try {
-        view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: disk } });
+        view().dispatch({ changes: difference(state.doc.toString(), state.toText(disk).toString()) });
       } finally {
         applyingExternal = false;
       }
@@ -706,13 +791,15 @@ export interface Preread {
 
 /** Switch to another folder or file (or to none, which shows the start screen). */
 export async function loadVault(v: Vault | null, ready?: Preread) {
-  if (pendingSave) await flushSave();
+  if (unsaved.size) await flushSave();
   showSeq++; // a note of the old folder still being read no longer gets shown
   opening.set(null);
   unwatch?.();
   unwatch = null;
   states.clear();
   known.clear();
+  unsaved.clear();
+  toldFailing = false;
   current.set(null);
   editorState.set(null);
   tabs.set([]);

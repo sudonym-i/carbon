@@ -1,0 +1,189 @@
+//! Writing notes so that a crash or power cut midway leaves the old version or
+//! the new one, never part of one: the text goes to a file next to the note,
+//! which then takes the note's place.
+
+use std::fs::{self, File, Metadata, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use tauri::ipc::{InvokeBody, Request};
+use tauri_plugin_fs::FsExt;
+
+/// Write the body (the file's bytes) to the path in the `path` header (percent-encoded).
+#[tauri::command]
+pub async fn write_note(app: tauri::AppHandle, request: Request<'_>) -> Result<(), String> {
+  let InvokeBody::Raw(bytes) = request.body() else { return Err("Expected the file's bytes".into()) };
+  let path = request.headers().get("path").ok_or("No path given")?;
+  let path = percent_encoding::percent_decode(path.as_bytes()).decode_utf8().map_err(|e| e.to_string())?;
+  let path = PathBuf::from(path.as_ref());
+  if !app.fs_scope().is_allowed(&path) {
+    return Err(format!("Carbon has no access to {}", path.display()));
+  }
+  let bytes = bytes.clone();
+  // Waiting for the disk must not hold up other commands.
+  tauri::async_runtime::spawn_blocking(move || write(&path, &bytes).map_err(|e| format!("Could not write {}: {e}", path.display())))
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+  // A link stays one: what it points to is replaced.
+  let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+  let old = match fs::metadata(&target) {
+    Ok(m) => Some(m),
+    Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+    Err(e) => return Err(e),
+  };
+  if old.is_some() {
+    // Replacing would get around a file being read-only.
+    OpenOptions::new().write(true).open(&target)?;
+  }
+  match (replace(&target, old.as_ref(), bytes), old) {
+    // Not possible here (a folder that takes no new files, a file with other
+    // names or another owner, one held open on Windows): write into the file.
+    (Err(_), Some(_)) => {
+      let mut file = OpenOptions::new().write(true).truncate(true).open(&target)?;
+      file.write_all(bytes)?;
+      file.sync_all()
+    }
+    (result, _) => result,
+  }
+}
+
+/// Removes the temporary file unless it took the note's place.
+struct Temp(PathBuf);
+impl Drop for Temp {
+  fn drop(&mut self) {
+    let _ = fs::remove_file(&self.0);
+  }
+}
+
+fn replace(target: &Path, old: Option<&Metadata>, bytes: &[u8]) -> io::Result<()> {
+  static NEXT: AtomicU32 = AtomicU32::new(0);
+  let dir = target.parent().ok_or(io::ErrorKind::InvalidInput)?;
+  // Hidden, so neither the file tree nor the watcher takes notice.
+  let name = format!(".carbon-{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+  let path = dir.join(name);
+  let mut file = OpenOptions::new().write(true).create_new(true).open(&path)?;
+  let temp = Temp(path);
+  if let Some(old) = old {
+    keep_metadata(target, old, &temp.0, &file)?;
+  }
+  file.write_all(bytes)?;
+  file.sync_all()?;
+  drop(file);
+  fs::rename(&temp.0, target)
+}
+
+/// Give the new file what the old one had besides its text. An error when it cannot have all of it.
+#[cfg(unix)]
+fn keep_metadata(target: &Path, old: &Metadata, temp: &Path, file: &File) -> io::Result<()> {
+  use std::os::unix::fs::MetadataExt;
+  if old.nlink() > 1 {
+    return Err(io::Error::other("the file has other names"));
+  }
+  copy_metadata(target, old, temp, file)?;
+  let new = file.metadata()?;
+  if (new.uid(), new.gid(), new.mode()) != (old.uid(), old.gid(), old.mode()) {
+    return Err(io::Error::other("the file belongs to someone else"));
+  }
+  Ok(())
+}
+
+/// With Finder's tags and comments, access lists and the creation date.
+#[cfg(target_os = "macos")]
+fn copy_metadata(target: &Path, old: &Metadata, temp: &Path, file: &File) -> io::Result<()> {
+  use std::ffi::CString;
+  use std::os::macos::fs::FileTimesExt;
+  use std::os::unix::ffi::OsStrExt;
+  let from = CString::new(target.as_os_str().as_bytes())?;
+  let to = CString::new(temp.as_os_str().as_bytes())?;
+  // SAFETY: both are valid C strings, and no state is passed.
+  if unsafe { libc::copyfile(from.as_ptr(), to.as_ptr(), std::ptr::null_mut(), libc::COPYFILE_METADATA) } != 0 {
+    return Err(io::Error::last_os_error());
+  }
+  if let Ok(created) = old.created() {
+    file.set_times(fs::FileTimes::new().set_created(created))?;
+  }
+  Ok(())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn copy_metadata(_target: &Path, old: &Metadata, _temp: &Path, file: &File) -> io::Result<()> {
+  file.set_permissions(old.permissions())
+}
+
+#[cfg(not(unix))]
+fn keep_metadata(_target: &Path, _old: &Metadata, _temp: &Path, _file: &File) -> io::Result<()> {
+  Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn temp(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("carbon-save-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+  }
+
+  #[test]
+  fn creates_and_replaces_and_leaves_nothing_behind() {
+    let dir = temp("replace");
+    let note = dir.join("a.typ");
+    write(&note, b"a longer first version").unwrap();
+    write(&note, b"second").unwrap();
+    assert_eq!(fs::read(&note).unwrap(), b"second");
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+    // The frontend makes the folder when this fails.
+    assert_eq!(write(&dir.join("gone/a.typ"), b"x").unwrap_err().kind(), io::ErrorKind::NotFound);
+    fs::remove_dir_all(&dir).unwrap();
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn keeps_links_permissions_and_read_only_files() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+    let dir = temp("links");
+    let note = dir.join("a.typ");
+    fs::write(&note, "old").unwrap();
+    fs::set_permissions(&note, fs::Permissions::from_mode(0o640)).unwrap();
+    symlink(&note, dir.join("link.typ")).unwrap();
+    write(&dir.join("link.typ"), b"through the link").unwrap();
+    assert!(fs::symlink_metadata(dir.join("link.typ")).unwrap().is_symlink());
+    assert_eq!(fs::read(&note).unwrap(), b"through the link");
+    assert_eq!(fs::metadata(&note).unwrap().mode() & 0o777, 0o640);
+
+    fs::hard_link(&note, dir.join("twin.typ")).unwrap();
+    write(&note, b"both").unwrap();
+    assert_eq!(fs::read(dir.join("twin.typ")).unwrap(), b"both");
+
+    fs::set_permissions(&note, fs::Permissions::from_mode(0o440)).unwrap();
+    assert!(write(&note, b"no").is_err());
+    assert_eq!(fs::read(&note).unwrap(), b"both");
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
+    fs::remove_dir_all(&dir).unwrap();
+  }
+
+  #[cfg(target_os = "macos")]
+  #[test]
+  fn keeps_finder_tags_and_the_creation_date_but_not_the_old_modification_date() {
+    use std::process::Command;
+    let dir = temp("tags");
+    let note = dir.join("a.typ");
+    fs::write(&note, "old").unwrap();
+    assert!(Command::new("xattr").args(["-w", "carbon.test", "kept"]).arg(&note).status().unwrap().success());
+    let before = fs::metadata(&note).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    write(&note, b"new").unwrap();
+    let after = fs::metadata(&note).unwrap();
+    assert_eq!(after.created().unwrap(), before.created().unwrap());
+    assert!(after.modified().unwrap() > before.modified().unwrap());
+    let tag = Command::new("xattr").args(["-p", "carbon.test"]).arg(&note).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&tag.stdout).trim(), "kept");
+    fs::remove_dir_all(&dir).unwrap();
+  }
+}

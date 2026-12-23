@@ -6,7 +6,7 @@ import { exists, stat } from '@tauri-apps/plugin-fs';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { icons } from '../icons';
 import { baseName, FileVault, FolderVault, fromRef, Vault, VaultRef, vaultRef } from '../vault';
-import { lastShown, loadVault, openNote, type Preread } from './notes';
+import { lastShown, loadVault, openNote, saveBeforeQuit, type Preread } from './notes';
 import type { Item } from './palette';
 import { current, signal, store, vault } from './state';
 import { toast } from './ui';
@@ -136,6 +136,8 @@ function lastVault(): Vault | null {
 
 /** Launch: OS-provided paths first, else the last folder, else the start screen. */
 export async function initVaults() {
+  // Carbon waits for this before it quits (src-tauri/src/quit.rs).
+  void listen('save-before-quit', async () => invoke('finish_quit', { quit: await saveBeforeQuit() }));
   const listening = listen('open-paths', () => drainOpened());
   await openAtLaunch();
   // Anything handed over before Carbon was listening.

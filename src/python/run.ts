@@ -7,7 +7,7 @@ import type { EditorView } from '@codemirror/view';
 import type { EditorState } from '@codemirror/state';
 import { isolateHistory } from '@codemirror/commands';
 import { remove } from '@tauri-apps/plugin-fs';
-import { noteState, updateNote } from '../app/notes';
+import { noteState, setOnMoved, updateNote } from '../app/notes';
 import { current, dirOf, displayName, requireVault, store, tabs, vault, vaultKey, view } from '../app/state';
 import { animate } from '../app/dom';
 import { cellsOf } from '../editor/livePreview';
@@ -24,16 +24,51 @@ export const pythonSetting = () => store.get(vaultKey('python')) ?? '';
 export const setPythonSetting = (v: string) => store.set(vaultKey('python'), v.trim());
 
 let seq = 0;
-/** Run id → note path, to route streamed output. */
-const runNote = new Map<string, string>();
+/** What running cells need to know about a note. Runs hold on to it, so it stays theirs when the note is renamed or moved. */
+interface Session {
+  /** Where the note is now. */
+  path: string;
+  /** The end of its queue of runs. */
+  queue: Promise<unknown> | null;
+  /** Its Python, once started. It keeps its id and folder when the note moves, and so its variables. */
+  kernel: { id: string; cwd: string } | null;
+}
+/** By note path. */
+const sessions = new Map<string, Session>();
+/** Run id → the note it is of, to route streamed output. */
+const runNote = new Map<string, Session>();
 /** Run ids whose results are dropped (kernel restarted meanwhile). */
 const cancelled = new Set<string>();
-/** Per note: the end of its queue of runs. */
-const queues = new Map<string, Promise<unknown>>();
-/** Notes with a kernel started, by note path → kernel id. */
-const kernels = new Map<string, string>();
 
-const kernelId = (path: string) => requireVault().abs(path);
+function sessionOf(path: string): Session {
+  let s = sessions.get(path);
+  if (!s) sessions.set(path, (s = { path, queue: null, kernel: null }));
+  return s;
+}
+
+/** Start the note's Python, or keep using the one it has. */
+async function ensureKernel(s: Session): Promise<string> {
+  const root = requireVault().root;
+  const abs = requireVault().abs(s.path);
+  const cwd = parentDir(abs);
+  if (s.kernel) {
+    const { id, cwd: started } = s.kernel;
+    try {
+      await startKernel(id, pythonSetting(), started, root);
+      return id;
+    } catch (e) {
+      // It has to start again, and the folder it was in may be gone.
+      if (started === cwd) throw e;
+    }
+  }
+  // Named after the note, unless a note that was called that before still uses the name.
+  const taken = new Set([...sessions.values()].filter((o) => o !== s).map((o) => o.kernel?.id));
+  let id = abs;
+  for (let n = 2; taken.has(id); n++) id = `${abs}#${n}`;
+  await startKernel(id, pythonSetting(), cwd, root);
+  s.kernel = { id, cwd };
+  return id;
+}
 
 /** Where a note's plots go, relative to the note's folder. */
 const outFolder = (path: string) => `${OUT_DIR}/${displayName(path).replace(/[\\/"]/g, '-')}`;
@@ -92,7 +127,7 @@ function flushStreams() {
   const texts = [...streamed];
   streamed.clear();
   for (const [id, text] of texts) {
-    const path = runNote.get(id);
+    const path = runNote.get(id)?.path;
     if (path) updateNote(path, () => ({ effects: appendStream.of({ id, text }) }));
   }
 }
@@ -105,15 +140,15 @@ function fadeInOutput(pos: number) {
 }
 
 /** Write a finished run's outputs under its cell. */
-async function writeOutput(path: string, id: string, done: Done) {
-  const before = noteState(path);
+async function writeOutput(session: Session, id: string, done: Done) {
+  const before = noteState(session.path);
   const run = before && runFor(before, id);
   if (!before || !run) return;
   const cell = cellsOf(before).find((c) => c.from === run.pos);
   if (!cell) return;
-  const region = buildOutput(cell.hash, done.count, await toParts(path, cell.hash, done.outputs));
+  const region = buildOutput(cell.hash, done.count, await toParts(session.path, cell.hash, done.outputs));
   let at = -1;
-  updateNote(path, (state) => {
+  updateNote(session.path, (state) => {
     // Find the cell again: the note may have changed while images were saved.
     const r = runFor(state, id);
     const c = r && cellsOf(state).find((x) => x.from === r.pos);
@@ -125,7 +160,7 @@ async function writeOutput(path: string, id: string, done: Done) {
     if (insert) at = from + 1;
     return { changes: { from, to, insert }, annotations: [isolateHistory.of('full')], userEvent: 'carbon.output' };
   });
-  if (at >= 0 && path === current.get()) fadeInOutput(at);
+  if (at >= 0 && session.path === current.get()) fadeInOutput(at);
 }
 
 /**
@@ -139,44 +174,42 @@ async function runCell(view: EditorView, pos: number, stopOnError = false): Prom
   const cell = cellsOf(view.state).find((c) => c.from === pos);
   if (!cell) return false;
   const id = `r${++seq}`;
-  const prev = queues.get(path) ?? Promise.resolve();
+  const session = sessionOf(path);
+  const prev = session.queue ?? Promise.resolve();
   view.dispatch({ effects: setRun.of({ id, pos: cell.from, state: 'queued' }) });
 
   const job = prev.then(async (): Promise<boolean> => {
     // Run the code as it is now, not as it was when queued.
-    const state = noteState(path);
+    const state = noteState(session.path);
     const r = state && runFor(state, id);
     const now = r && state && cellsOf(state).find((c) => c.from === r.pos);
     if (!now || cancelled.has(id)) return false;
-    updateNote(path, () => ({ effects: setRun.of({ id, pos: r.pos, state: 'running', since: Date.now() }) }));
-    const kid = kernelId(path);
-    const cwd = parentDir(kid);
-    await startKernel(kid, pythonSetting(), cwd, v.root);
-    kernels.set(path, kid);
+    updateNote(session.path, () => ({ effects: setRun.of({ id, pos: r.pos, state: 'running', since: Date.now() }) }));
+    const kid = await ensureKernel(session);
     if (cancelled.has(id)) return false; // stopped while Python was starting
-    runNote.set(id, path);
+    runNote.set(id, session);
     const done = await execCell(kid, id, now.code);
-    if (!cancelled.has(id)) await writeOutput(path, id, done);
+    if (!cancelled.has(id)) await writeOutput(session, id, done);
     return done.ok;
   }).then(
     (ok) => {
-      if (!ok && stopOnError) cancelQueued(path);
+      if (!ok && stopOnError) cancelQueued(session.path);
       return ok;
     },
     (e) => {
-      if (stopOnError) cancelQueued(path);
+      if (stopOnError) cancelQueued(session.path);
       throw e;
     },
   );
   const settled = job.catch(() => false);
-  queues.set(path, settled);
+  session.queue = settled;
   try {
     return await job;
   } catch (e) {
     toast(String((e as Error)?.message ?? e), { kind: 'error', title: 'Could not run cell' });
     return false;
   } finally {
-    const kid = kernels.get(path);
+    const kid = session.kernel?.id;
     if (kid && stopping.has(kid)) {
       clearTimeout(stopping.get(kid));
       stopping.delete(kid);
@@ -184,8 +217,8 @@ async function runCell(view: EditorView, pos: number, stopOnError = false): Prom
     runNote.delete(id);
     streamed.delete(id);
     cancelled.delete(id);
-    updateNote(path, () => ({ effects: endRun.of(id) }));
-    if (queues.get(path) === settled) queues.delete(path);
+    updateNote(session.path, () => ({ effects: endRun.of(id) }));
+    if (session.queue === settled) session.queue = null;
   }
 }
 
@@ -211,11 +244,11 @@ const FORCE_STOP_MS = 2500;
 const isRunning = (path: string) => (noteState(path)?.field(runs, false) ?? []).some((r) => r.state !== 'queued');
 
 /** Kill a note's kernel: for a cell stuck in C code or swallowing KeyboardInterrupt. */
-function forceStop(path: string, kid: string) {
+function forceStop(session: Session, kid: string) {
   clearTimeout(stopping.get(kid));
   stopping.delete(kid);
-  if (kernels.get(path) !== kid || !isRunning(path)) return;
-  kernels.delete(path);
+  if (session.kernel?.id !== kid || !isRunning(session.path)) return;
+  session.kernel = null;
   shutdownKernel(kid).catch(() => undefined);
   toast('The cell did not respond to the interrupt, so its kernel was stopped. Variables are cleared.', { title: 'Kernel stopped' });
 }
@@ -231,11 +264,12 @@ export function interrupt() {
   // Show at once that it was heard: the cell may take a while to stop.
   const running = (noteState(path)?.field(runs, false) ?? []).filter((r) => r.state === 'running');
   if (running.length) updateNote(path, () => ({ effects: running.map(({ id, pos }) => setRun.of({ id, pos, state: 'stopping' })) }));
-  const kid = kernels.get(path);
+  const session = sessionOf(path);
+  const kid = session.kernel?.id;
   if (!kid) return running.forEach((r) => cancelled.add(r.id));
-  if (stopping.has(kid)) return forceStop(path, kid);
+  if (stopping.has(kid)) return forceStop(session, kid);
   interruptKernel(kid).catch(() => undefined);
-  stopping.set(kid, setTimeout(() => forceStop(path, kid), FORCE_STOP_MS));
+  stopping.set(kid, setTimeout(() => forceStop(session, kid), FORCE_STOP_MS));
 }
 
 export async function restartKernel() {
@@ -243,8 +277,9 @@ export async function restartKernel() {
   if (!path) return;
   const state = noteState(path);
   for (const r of state?.field(runs, false) ?? []) cancelled.add(r.id);
-  const kid = kernels.get(path);
-  kernels.delete(path);
+  const session = sessionOf(path);
+  const kid = session.kernel?.id;
+  session.kernel = null;
   if (kid) await shutdownKernel(kid).catch(() => undefined);
   toast('Variables are cleared. The next run starts a fresh Python.', { title: 'Kernel restarted' });
 }
@@ -270,10 +305,10 @@ export async function clearOutputs(view: EditorView) {
 
 /** Answer a cell waiting in `input()`. */
 function reply(runId: string, value: string | null) {
-  const path = runNote.get(runId);
-  const kid = path && kernels.get(path);
-  if (!path || !kid) return;
-  updateNote(path, () => ({ effects: setPrompt.of({ id: runId, prompt: null }) }));
+  const session = runNote.get(runId);
+  const kid = session?.kernel?.id;
+  if (!session || !kid) return;
+  updateNote(session.path, () => ({ effects: setPrompt.of({ id: runId, prompt: null }) }));
   kernelInput(kid, value).catch((e) => toast(String(e), { kind: 'error', title: 'Could not send input' }));
 }
 
@@ -281,20 +316,29 @@ export function initPython() {
   setCellRunner({ run: runCell, runAll, interrupt, reply });
   onInput((id, text, password) => {
     flushStreams(); // what it printed comes before what it asks
-    const path = runNote.get(id);
+    const path = runNote.get(id)?.path;
     if (path) updateNote(path, () => ({ effects: setPrompt.of({ id, prompt: { text, password } }) }));
   });
   onStream(stream);
   // A note's kernel stops when its last tab closes, and all stop with the folder.
   tabs.subscribe((list) => {
-    for (const [path, kid] of kernels) {
-      if (list.some((t) => t.path === path)) continue;
-      kernels.delete(path);
-      shutdownKernel(kid).catch(() => undefined);
+    for (const s of sessions.values()) {
+      if (!s.kernel || list.some((t) => t.path === s.path)) continue;
+      const { id } = s.kernel;
+      s.kernel = null;
+      shutdownKernel(id).catch(() => undefined);
+    }
+  });
+  setOnMoved((moved) => {
+    const all = [...sessions.values()];
+    sessions.clear();
+    for (const s of all) {
+      s.path = moved(s.path) ?? s.path;
+      sessions.set(s.path, s);
     }
   });
   vault.subscribe(() => {
-    kernels.clear();
+    sessions.clear();
     shutdownAllKernels().catch(() => undefined);
   });
 }

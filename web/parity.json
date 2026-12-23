@@ -2,6 +2,8 @@
   "differences": {
     "command boot": "The web version opens its one folder by itself (web/app/vaults.ts)",
     "command take_opened_paths": "Browsers hand over no files from Finder",
+    "command finish_quit": "A page cannot hold up being closed; it saves on beforeunload (src/app/notes.ts)",
+    "event save-before-quit": "A page cannot hold up being closed; it saves on beforeunload (src/app/notes.ts)",
     "event open-paths": "Browsers hand over no files from Finder",
     "command open_folder": "No file manager on the web (HAS_FILE_MANAGER)",
     "command python_check": "Python cells do not run on the web (HAS_PYTHON)",
@@ -54,7 +56,7 @@
     "src-tauri/src/trash_bin.rs": "e44aa062f9f2b8441507d2bc708036daa88669f6",
     "src-tauri/src/watch.rs": "aaf5bd7bb64630f2d2144c1b3c3809a358faf342",
     "src/app/start.ts": "b2640f533a27781e232bb0f416137cfe4dd3312e",
-    "src/app/vaults.ts": "47930308f4515efd362c420f266cedaa984106dc",
+    "src/app/vaults.ts": "05ffd5a2b28fcfbbec63f53353d207ee0ee485a5",
     "src/platform.ts": "3a02d56a437a16adc3f15d772c40c90359108ba6",
     "web/app/platform.ts": "7d941e5dc6d0858f222551aff9c5f5c5f651d431",
     "web/app/start.ts": "b2d19ffdda03f1674186a26d9bc11554b27cddd4",

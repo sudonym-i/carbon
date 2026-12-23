@@ -1080,11 +1080,22 @@ interface Model {
   /** The viewport with margin, as last reported by the view; null before that. */
   visible: Span | null;
 }
-const models = new WeakMap<DecorationSet, Model>();
+
+/**
+ * The decorations and the model they were built from, kept together in the
+ * state. (Not a map keyed by the decorations: CodeMirror has one empty set for
+ * all, so notes without any would share a model.)
+ */
+interface Preview {
+  deco: DecorationSet;
+  model: Model;
+}
+
+const modelOf = (state: EditorState): Model => state.field(preview).model;
 
 /** The equation `pos` is inside of (between its `$`s), if any. */
 export function mathAt(state: EditorState, pos: number): Extract<Node, { type: 'math' }> | null {
-  const nodes = models.get(state.field(livePreview))?.an.nodes ?? [];
+  const { nodes } = modelOf(state).an;
   for (let k = firstNodeFrom(nodes, pos) - 1; k >= 0; k--) {
     const nd = nodes[k];
     if (nd.type === 'math') return nd.to > pos ? nd : null;
@@ -1110,17 +1121,17 @@ export const livePreviewTesting = {
   applyPreamble,
   rebuildWith,
   model(state: EditorState): { shown: Span[]; preamble: string; pending: boolean } {
-    const m = models.get(state.field(livePreview))!;
+    const m = modelOf(state);
     return { shown: m.shown.map((s): Span => [s[0], s[1]]), preamble: m.preamble, pending: m.preamble !== m.an.preamble };
   },
 };
 
-function buildAll(state: EditorState, an: Analysis, preamble: string, shown: Span[], visible: Span | null): DecorationSet {
+function buildAll(state: EditorState, an: Analysis, preamble: string, shown: Span[], visible: Span | null): Preview {
   const out: Range<Decoration>[] = [];
   const counted: number[] = [];
   const key = styleKey();
   decorateRange(state, an, preamble, shown, key, 0, state.doc.length, 0, out, counted);
-  return attach(Decoration.set(out, true), { an, key, counted, preamble, shown, visible });
+  return { deco: Decoration.set(out, true), model: { an, key, counted, preamble, shown, visible } };
 }
 
 /** Where to decorate fully after a rebuild: what the view shows, or around the cursor. */
@@ -1221,15 +1232,10 @@ function editOf(changes: ChangeSet): Edit {
  * the view newly shows. Anything that affects the whole note (its rules once
  * applied, the render style, equation numbers) rebuilds everything.
  */
-function updateDecorations(deco: DecorationSet, tr: Transaction, refresh: boolean): DecorationSet {
+function updatePreview(prev: Preview, tr: Transaction, refresh: boolean): Preview {
   const state = tr.state;
-  const model = models.get(deco);
+  const { deco, model } = prev;
   const runsChanged = tr.startState.field(runs, false) !== state.field(runs, false);
-  if (!model) {
-    const text = state.doc.toString();
-    const an = analyze(state, text, parse(text));
-    return buildAll(state, an, an.preamble, initialShown(state, an, null), null);
-  }
 
   const dirty: Span[] = [];
   let an = model.an;
@@ -1308,8 +1314,8 @@ function updateDecorations(deco: DecorationSet, tr: Transaction, refresh: boolea
     }
   }
   if (!dirty.length) {
-    if (!tr.docChanged && an === model.an && preamble === model.preamble && shown === model.shown && visible === model.visible) return deco;
-    return attach(deco.map(tr.changes), { ...model, an, preamble, shown, visible });
+    if (!tr.docChanged && an === model.an && preamble === model.preamble && shown === model.shown && visible === model.visible) return prev;
+    return { deco: deco.map(tr.changes), model: { ...model, an, preamble, shown, visible } };
   }
 
   const spans = expand(dirty, an, state.doc);
@@ -1337,12 +1343,7 @@ function updateDecorations(deco: DecorationSet, tr: Transaction, refresh: boolea
     add,
     sort: true,
   });
-  return attach(next, { an, key, counted, preamble, shown, visible });
-}
-
-function attach(set: DecorationSet, model: Model): DecorationSet {
-  models.set(set, model);
-  return set;
+  return { deco: next, model: { an, key, counted, preamble, shown, visible } };
 }
 
 /**
@@ -1361,20 +1362,21 @@ const previewView = ViewPlugin.fromClass(
     }
     update(u: ViewUpdate) {
       this.check();
-      const model = models.get(u.state.field(livePreview));
-      if (u.docChanged && model && model.preamble !== model.an.preamble) {
+      const model = modelOf(u.state);
+      if (u.docChanged && model.preamble !== model.an.preamble) {
         clearTimeout(this.timer);
         this.timer = setTimeout(() => {
-          const m = models.get(this.view.state.field(livePreview));
-          if (!this.destroyed && m && m.preamble !== m.an.preamble) this.view.dispatch({ effects: applyPreamble.of(null) });
+          if (this.destroyed) return;
+          const m = modelOf(this.view.state);
+          if (m.preamble !== m.an.preamble) this.view.dispatch({ effects: applyPreamble.of(null) });
         }, PREAMBLE_DELAY);
       }
     }
     /** Whether the viewport has text that isn't decorated yet. */
     private missing(): Span | null {
-      const model = models.get(this.view.state.field(livePreview));
+      const model = modelOf(this.view.state);
       const { from, to } = this.view.viewport;
-      if (!model || !uncovered([from, to], model.shown).length) return null;
+      if (!uncovered([from, to], model.shown).length) return null;
       return [Math.max(0, from - MARGIN), Math.min(this.view.state.doc.length, to + MARGIN)];
     }
     private check() {
@@ -1393,13 +1395,13 @@ const previewView = ViewPlugin.fromClass(
   },
 );
 
-export const livePreview: StateField<DecorationSet> = StateField.define<DecorationSet>({
+const preview: StateField<Preview> = StateField.define<Preview>({
   create(state) {
     const text = state.doc.toString();
     const an = analyze(state, text, parse(text));
     return buildAll(state, an, an.preamble, initialShown(state, an, null), null);
   },
-  update(deco, tr) {
+  update(prev, tr) {
     let refresh = false;
     let ours = false;
     for (const e of tr.effects) {
@@ -1408,10 +1410,16 @@ export const livePreview: StateField<DecorationSet> = StateField.define<Decorati
         refresh = true;
       } else if (e.is(showRange) || e.is(applyPreamble) || e.is(rebuildWith)) ours = true;
     }
-    if (!refresh && !ours && !tr.docChanged && !tr.selection && tr.startState.field(runs, false) === tr.state.field(runs, false)) return deco;
-    return updateDecorations(deco, tr, refresh);
+    if (!refresh && !ours && !tr.docChanged && !tr.selection && tr.startState.field(runs, false) === tr.state.field(runs, false)) return prev;
+    return updatePreview(prev, tr, refresh);
   },
-  provide: (f) => [EditorView.decorations.from(f), previewView],
+});
+
+/** The live preview's decorations; brings the rest of the live preview along. */
+export const livePreview: StateField<DecorationSet> = StateField.define<DecorationSet>({
+  create: (state) => state.field(preview).deco,
+  update: (_, tr) => tr.state.field(preview).deco,
+  provide: (f) => [preview, EditorView.decorations.from(f), previewView],
 });
 
 /** Measure the editor's style for the states built next, without touching the one showing. */
@@ -1425,14 +1433,15 @@ export function measureStyle(view: EditorView) {
  * up to date before it is shown means its widgets are built, and compile, once.
  */
 export function inCurrentStyle(state: EditorState): EditorState {
-  if (models.get(state.field(livePreview))?.key === styleKey()) return state;
+  if (modelOf(state).key === styleKey()) return state;
   return state.update({ effects: refreshRender.of(currentStyle) }).state;
 }
 
 /** Re-render the note on screen if the editor's style changed while it was hidden. */
 export function catchUpStyle(view: EditorView) {
   measureStyle(view);
-  if (models.get(view.state.field(livePreview, false) ?? Decoration.none)?.key !== styleKey()) view.dispatch({ effects: refreshRender.of(currentStyle) });
+  const shown = view.state.field(preview, false);
+  if (shown?.model.key !== styleKey()) view.dispatch({ effects: refreshRender.of(currentStyle) });
 }
 
 // ---------------------------------------------------------------- inline math preview
@@ -1451,8 +1460,7 @@ interface InlineEdit {
 
 /** The inline equation whose source is shown because of the main selection, if any. */
 function inlineMathAtCursor(state: EditorState): Omit<InlineEdit, 'tooltip'> | null {
-  const model = models.get(state.field(livePreview));
-  if (!model) return null;
+  const model = modelOf(state);
   const { from, to } = state.selection.main;
   const { nodes } = model.an;
   for (let k = firstNodeFrom(nodes, from + 1) - 1; k >= 0; k--) {
@@ -1588,12 +1596,12 @@ export const linkClick = EditorView.domEventHandlers({
 
 /** The Python cells of a note, as the live preview found them. */
 export function cellsOf(state: EditorState): readonly Cell[] {
-  return models.get(state.field(livePreview))!.an.cells;
+  return modelOf(state).an.cells;
 }
 
 /** Outline of headings, for the sidebar. */
 export function outline(state: EditorState): { level: number; title: string; pos: number }[] {
-  const { text, nodes } = models.get(state.field(livePreview))!.an;
+  const { text, nodes } = modelOf(state).an;
   return nodes
     .filter((n): n is Extract<Node, { type: 'heading' }> => n.type === 'heading')
     .map((h) => ({ level: h.level, title: text.slice(h.markTo, h.to).replace(/<[^>]+>\s*$/, '').trim(), pos: h.from }));

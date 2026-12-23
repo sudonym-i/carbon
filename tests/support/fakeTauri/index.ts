@@ -32,6 +32,8 @@ export interface FakeTauri {
   trashed: string[];
   /** Make moving to the trash fail, as on a drive without one. */
   trashFails: boolean;
+  /** Answers to `save-before-quit`: whether Carbon may quit. */
+  quits: boolean[];
   windowTitle: string;
   windowTheme: string | null;
   /** Every command the app invoked, in order. */
@@ -67,6 +69,7 @@ export function createFakeTauri(win: any): FakeTauri {
     opened: [],
     trashed: [],
     trashFails: false,
+    quits: [],
     windowTitle: '',
     windowTheme: null,
     calls: [],
@@ -163,6 +166,12 @@ export function createFakeTauri(win: any): FakeTauri {
         if (fake.trashFails) throw new Error('Could not move it to the trash: no trash here');
         fs.remove(args.path, true);
         fake.trashed.push(args.path);
+        return null;
+      case 'write_note':
+        fs.write(decodeURIComponent(options.headers.path), args as Uint8Array);
+        return null;
+      case 'finish_quit':
+        fake.quits.push(args.quit);
         return null;
       case 'launch_milestones':
         return null;

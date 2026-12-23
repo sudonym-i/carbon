@@ -149,4 +149,32 @@ describe('python cells', () => {
     await app.notes.openNote('b.typ'); // replaces the tab → a.typ no longer open
     await until(() => app.fake.kernel.kernels.size === 0, { message: 'kernel shutdown' });
   });
+
+  it('renaming or moving a note keeps its kernel, also while a cell runs', async () => {
+    const app = await bootApp({ folder: '/n', files: { '/n/a.typ': cell('print("x")') + '\n\n' + cell('sleep(60)') + '\n', '/n/s/other.typ': 'x' } });
+    await app.notes.openNote('a.typ');
+    await runAt(app, 'print');
+    await until(() => output(app, 0)?.count === 1);
+    await runAt(app, 'sleep');
+    await until(() => app.view().state.field(app.status.runs)[0]?.state === 'running');
+    expect(await app.notes.renameCurrent('b')).toBe('b');
+    expect(await app.notes.moveItem('b.typ', 's/')).toBe('s/b.typ');
+    await until(() => !app.view().state.field(app.status.runs).length, { message: 'cell to finish' });
+    await runAt(app, 'print');
+    await until(() => output(app, 0)?.count === 3, { message: 'the same kernel to count on' });
+    expect(app.fake.kernel.log.map((l) => l.cmd)).not.toContain('kernel_shutdown');
+    expect([...app.fake.kernel.kernels.keys()]).toEqual(['/n/a.typ']);
+  });
+
+  it('a new note under a renamed one\'s old name gets a kernel of its own', async () => {
+    const app = await bootApp({ folder: '/n', files: { '/n/a.typ': cell('print("x")') + '\n' } });
+    await runAt(app, 'print');
+    await until(() => output(app)?.count === 1);
+    await app.notes.renameCurrent('b');
+    await app.notes.createNoteIn('', 'a');
+    app.type(cell('print("new")') + '\n');
+    await runAt(app, 'print');
+    await until(() => output(app)?.count === 1);
+    expect(app.fake.kernel.kernels.size).toBe(2);
+  });
 });

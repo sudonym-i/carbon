@@ -42,17 +42,22 @@ async function setAppIcon(png: Uint8Array<ArrayBuffer>) {
   showIcon(url);
 }
 
-const commands: Record<string, (args: any) => unknown> = {
+interface Options {
+  headers: Record<string, string>;
+}
+
+const commands: Record<string, (args: any, options?: Options) => unknown> = {
   scan_folder: ({ path }) => store.scan(path),
   // No trash here: platform.ts has the app say so before it asks for this.
   trash_path: ({ path }) => store.remove(path),
+  write_note: (bytes, options) => store.write(decodeURIComponent(options!.headers.path), bytes),
   watch_path: ({ path, onChange }) => store.watch(path, (events) => onChange.onmessage(events)),
   launch_milestones: () => undefined,
   set_app_icon: setAppIcon,
 };
 
-export async function invoke<T>(command: string, args: Record<string, unknown> | Uint8Array = {}): Promise<T> {
+export async function invoke<T>(command: string, args: Record<string, unknown> | Uint8Array = {}, options?: Options): Promise<T> {
   const run = commands[command];
   if (!run) throw new Error(`Not available in the web version (${command})`);
-  return (await run(args)) as T;
+  return (await run(args, options)) as T;
 }

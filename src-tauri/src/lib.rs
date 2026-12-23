@@ -4,6 +4,8 @@ mod app_icon;
 mod boot;
 mod compiler;
 mod kernel;
+mod quit;
+mod save;
 mod scan;
 mod trash_bin;
 mod watch;
@@ -100,11 +102,25 @@ fn allow_spellcheck() {
 pub fn run() {
   #[cfg(target_os = "macos")]
   allow_spellcheck();
-  let app = tauri::Builder::default()
+  let builder = tauri::Builder::default();
+  #[cfg(target_os = "macos")]
+  let builder = builder.menu(quit::menu).on_menu_event(|app, event| {
+    if event.id() == quit::QUIT {
+      quit::request(app);
+    }
+  });
+  let app = builder
     .manage(Started(std::time::SystemTime::now()))
     .manage(compiler::Unpacking::start())
     .manage(PendingOpens::default())
     .manage(kernel::Kernels::default())
+    .manage(quit::Quitting::default())
+    .on_window_event(|window, event| {
+      if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+        api.prevent_close();
+        quit::request(window.app_handle());
+      }
+    })
     .plugin(tauri_plugin_fs::init())
     // After fs: restores the folders the user granted in earlier sessions.
     .plugin(tauri_plugin_persisted_scope::init())
@@ -123,6 +139,8 @@ pub fn run() {
       open_folder,
       app_icon::set_app_icon,
       boot::boot,
+      quit::finish_quit,
+      save::write_note,
       scan::scan_folder,
       trash_bin::trash_path,
       watch::watch_path,
