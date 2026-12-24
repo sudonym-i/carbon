@@ -24,7 +24,16 @@ export function batch(fn: () => void) {
     fn();
   } finally {
     batched = null;
-    calls.forEach((call) => call());
+    calls.forEach(tell);
+  }
+}
+
+/** One subscriber that fails keeps nothing from the others, nor from what comes after the change, like saving. */
+function tell(call: () => void) {
+  try {
+    call();
+  } catch (e) {
+    reportError(e);
   }
 }
 
@@ -36,7 +45,7 @@ export function signal<T>(initial: T): Signal<T> {
     set(v) {
       if (Object.is(v, value)) return;
       value = v;
-      subs.forEach((fn) => (batched ? batched.set(fn, () => fn(value)) : fn(v)));
+      subs.forEach((fn) => (batched ? batched.set(fn, () => fn(value)) : tell(() => fn(v))));
     },
     subscribe(fn) {
       subs.add(fn);
