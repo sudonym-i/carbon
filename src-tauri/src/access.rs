@@ -53,7 +53,8 @@ mod tests {
       .manage(crate::PendingOpens::default())
       .plugin(tauri_plugin_fs::init())
       .plugin(tauri_plugin_opener::init())
-      .invoke_handler(tauri::generate_handler![
+      // In parentheses: scripts/web-parity.mjs looks for the app's own list, in brackets.
+      .invoke_handler(tauri::generate_handler!(
         crate::open_folder,
         crate::boot::boot,
         crate::rename::rename_item,
@@ -61,7 +62,7 @@ mod tests {
         crate::scan::scan_folder,
         crate::trash_bin::trash_path,
         crate::watch::watch_path
-      ])
+      ))
       .build(mock_context(noop_assets()))
       .unwrap();
     app.fs_scope().allow_directory(open, true).unwrap();
