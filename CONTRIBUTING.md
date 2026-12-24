@@ -73,12 +73,16 @@ behavior around the cursor is easy to break in ways a type check won't catch.
 | `pnpm test:typst` | The real Typst compiler: snippets, page preview, PDF export, showcase under every template | — |
 | `pnpm test:e2e` | The web UI in Chromium and WebKit, driven by Playwright (`e2e/`) | `pnpm exec playwright install chromium webkit` |
 | `pnpm test:web` | The web version (`web/`): its file store, and a build of it in Chromium and WebKit (`pnpm test:web:e2e` for the browser part alone) | Playwright Chromium and WebKit |
-| `pnpm test:rust` | Interpreter and virtualenv resolution in `src-tauri/src/kernel.rs` | — |
+| `pnpm test:rust` | The native side: saving, renaming, watching, access to files, kernels and what they start | — |
+| `pnpm test:rust:real` | Its tests that install a Python package and put a small folder in your trash | Python 3, network |
 | `pnpm test:py` | The Python kernel's JSON-lines protocol | Python 3 (matplotlib optional) |
 | `pnpm test:coverage` | Unit + integration with a coverage report in `coverage/` | — |
+| `pnpm test:app` | The real release app (macOS), built as a separate "Carbon Perf": opening from Finder, typing, quitting, being killed, Python, PDF export. Uses the keyboard for about a minute | Rust, and Accessibility access for your terminal |
+| `pnpm check:deps` | Known security problems in what Carbon is built with | Network, `cargo install cargo-audit` |
 | `pnpm perf` | Timings and sizes in `perf/results/`, checked against `perf/budgets.json` | Playwright Chromium and WebKit |
 | `pnpm perf:app` | Launch times, size and memory of the real release app (macOS), built as a separate "Carbon Perf" | Rust |
-| `pnpm test:all` | Everything above except perf | All of the above |
+| `pnpm test:all` | Everything quick or slow that needs no real app, except perf | All of the above |
+| `pnpm test:release` | Everything above | All of the above |
 
 ### Where tests run
 
@@ -103,6 +107,19 @@ everything on a CI runner, with perf only reported.
 A new test goes in a `*.slow.test.ts` file when it takes more than a second or
 so, or when its result depends on timing (a fixed sleep against a debounce, a
 wall-clock budget).
+
+### Before a release
+
+Run `pnpm test:release` on an unlocked Mac with nothing else running. Then try
+by hand what it cannot, in the app it built (`src-tauri/target/release/bundle/macos/`)
+and in the web version (`pnpm web:build && pnpm exec vite preview -c web/vite.config.ts`):
+
+- type in a long note, with an accent and with an input method such as Pinyin;
+- put the Mac to sleep with unsaved typing, and wake it;
+- open a folder on an external drive, unplug it, type, plug it in again;
+- drag an image from Finder and one from a browser into a note;
+- switch the system between light and dark, and make the window small;
+- go through a note with VoiceOver.
 
 **No Tauri in tests.** Integration and E2E tests run the real frontend against
 a fake Tauri backend (`tests/support/fakeTauri/`): an in-memory disk, scripted
