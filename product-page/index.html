@@ -3,9 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Carbon, a fast, simple editor for Typst</title>
-<meta name="description" content="Carbon is a small, fast desktop editor for Typst. Text and equations are formatted as you type, in the same place you write them. Free and open source.">
+<title>Carbon for Typst: write on the page, not beside it</title>
+<meta name="description" content="The split screen makes you write in one place and read in another. Carbon is a free, open-source editor for Typst that gives you one page, finished as you type.">
 <meta name="theme-color" content="#070707">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Carbon">
+<meta property="og:url" content="https://carbon-editor.fly.dev/">
+<meta property="og:title" content="Carbon for Typst: write on the page, not beside it">
+<meta property="og:description" content="The split screen makes you write in one place and read in another. Carbon gives you one page, finished as you type. Free and open source.">
+<meta property="og:image" content="https://carbon-editor.fly.dev/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Carbon with a formatted note open, under the words: Write on the page, not beside it.">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="images/favicon.png">
 <link rel="preload" href="fonts/saint.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
@@ -13,7 +23,6 @@
 <body>
 <header class="nav">
   <a href="https://github.com/sudonym-i/carbon">GitHub</a>
-  <a href="https://github.com/sudonym-i/carbon#installation">Download</a>
   <a class="main" href="https://carbon-editor-web.fly.dev/">Try Online</a>
 </header>
 
@@ -23,13 +32,18 @@
       <source type="image/avif" srcset="images/flight-small.avif 1000w, images/flight.avif 1800w" sizes="(max-aspect-ratio: 1/1) 165vh, 115vw">
       <img src="images/flight.webp" width="1800" height="1196" alt="" fetchpriority="high">
     </picture>
-    <div class="cover"><h1 class="wordmark" aria-label="Carbon"><span data-letter="C"><span>C</span></span><span data-letter="a"><span>a</span></span><span data-letter="r"><span>r</span></span><span data-letter="b"><span>b</span></span><span data-letter="o"><span>o</span></span><span data-letter="n"><span>n</span></span></h1></div>
+    <div class="cover"><h1 class="wordmark" aria-label="Carbon"><span data-letter="C"><span>C</span></span><span data-letter="a"><span>a</span></span><span data-letter="r"><span>r</span></span><span data-letter="b"><span>b</span></span><span data-letter="o"><span>o</span></span><span data-letter="n"><span>n</span></span></h1>
+      <div class="pitch">
+        <p class="tagline">Write on the page, not beside it.</p>
+        <p>The split screen makes you write in one place and read in another. Carbon is a free editor for <a href="https://typst.app">Typst</a> that gives you one page, finished as you type.</p>
+      </div>
+    </div>
   </div>
 
   <section class="feature speed">
     <div class="text">
-      <h2 data-reveal>Lightning response-time</h2>
-      <p data-reveal>Carbon is a fast desktop editor for <a href="https://typst.app">Typst</a>. Letters appear the moment you type them, even in a note of 200,000 characters like this one.</p>
+      <h2 data-reveal>Waiting is rude</h2>
+      <p data-reveal>Your words should appear when you type them, not when the software gets around to it. This note is 200,000 characters long, and Carbon keeps up.</p>
     </div>
     <picture data-reveal>
       <source type="image/avif" media="(max-width: 700px)" srcset="images/speed-small.avif" width="1200" height="1120">
@@ -40,8 +54,8 @@
 
   <section class="feature markup">
     <div class="text">
-      <h2 data-reveal>Formatting without clutter</h2>
-      <p data-reveal>Bold text, lists and headings look finished as you write. Their Typst symbols show only where your cursor is.</p>
+      <h2 data-reveal>Markup should know when to leave</h2>
+      <p data-reveal>You need the symbols while you’re changing a line, not while you’re reading it. Carbon shows them only where your cursor is. The file is still plain Typst, and compiles without Carbon.</p>
     </div>
     <picture data-reveal>
       <source type="image/avif" media="(max-width: 700px)" srcset="images/markup-small.avif" width="1200" height="1120">
@@ -56,8 +70,8 @@
       <img src="images/study.webp" width="900" height="1170" loading="lazy" decoding="async" alt="">
     </picture>
     <div class="text">
-      <h2 data-reveal>Live equations</h2>
-      <p data-reveal>Click an equation to edit its code, and watch the result update just below.</p>
+      <h2 data-reveal>Math you can read</h2>
+      <p data-reveal>Nobody thinks in dollar signs. Click an equation to change its code, and watch the result update just below.</p>
     </div>
     <picture data-reveal>
       <source type="image/avif" media="(max-width: 700px)" srcset="images/equations-small.avif" width="1200" height="1120">
@@ -68,8 +82,8 @@
 
   <section class="feature python">
     <div class="text">
-      <h2 data-reveal>Python in your notes</h2>
-      <p data-reveal>Press Shift and Enter to run a block of code. The output is saved in the note, right below it.</p>
+      <h2 data-reveal>Code belongs in the note</h2>
+      <p data-reveal>A number pasted in from somewhere else is a number nobody can check. In the desktop app, press Shift and Enter to run Python in the note. The output stays right below the code.</p>
     </div>
     <picture data-reveal>
       <source type="image/avif" srcset="images/python.avif">
@@ -79,8 +93,8 @@
 
   <section class="feature pages">
     <div class="text">
-      <h2 data-reveal>Print-ready pages</h2>
-      <p data-reveal>See exactly how the PDF will look, choose one of seven templates, then export it.</p>
+      <h2 data-reveal>The menu is set</h2>
+      <p data-reveal>You sat down to write, not to pick margins. Choose one of seven templates, see exactly how the PDF will look, and export it.</p>
     </div>
     <picture data-reveal>
       <source type="image/avif" media="(max-width: 700px)" srcset="images/pages-small.avif" width="1200" height="1120">
@@ -95,8 +109,8 @@
       <img src="images/flight-small.webp" width="1000" height="664" loading="lazy" decoding="async" alt="">
     </picture>
     <div class="text">
-      <h2 data-reveal>Typst help, built in</h2>
-      <p data-reveal>Find a symbol by its name or its LaTeX command, and click to insert it. The Typst reference is one tab away.</p>
+      <h2 data-reveal>Never leave the sentence</h2>
+      <p data-reveal>Looking something up shouldn’t cost you your thought. Find a symbol by its name or its LaTeX command, and click to insert it. The Typst reference is there too, even offline.</p>
     </div>
     <picture data-reveal>
       <source type="image/avif" media="(max-width: 700px)" srcset="images/reference-small.avif" width="1200" height="1120">
@@ -106,7 +120,7 @@
   </section>
 </main>
 
-<footer><p>Version 0.1, MIT licence</p><p>Built with Tauri and Typst</p></footer>
+<footer><p>Version 0.1, MIT licence, no account</p><p><a href="https://github.com/sudonym-i/carbon#installation">Build the desktop app from source</a></p><p>Built with Tauri and Typst</p></footer>
 <script type="module" src="./motion.js"></script>
 </body>
 </html>
