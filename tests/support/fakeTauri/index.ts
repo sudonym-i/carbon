@@ -187,10 +187,18 @@ export function createFakeTauri(win: any): FakeTauri {
         const last = args.last;
         if (opened.length || !last || !fs.exists(last.path)) return { opened, last: null };
         const text = (path: string) => (fs.exists(path) ? fs.readText(path) : null);
-        if (last.kind === 'file') return { opened, last: { listing: null, settings: null, note: { path: last.path.split('/').pop(), text: text(last.path) } } };
+        // As it is on disk, or not at all: the frontend reads it again to say what is wrong.
+        const noteAt = (file: string, path: string) => {
+          try {
+            return { path, text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(fs.read(file)) };
+          } catch {
+            return null;
+          }
+        };
+        if (last.kind === 'file') return { opened, last: { listing: null, settings: null, note: noteAt(last.path, last.path.split('/').pop()) } };
         const listing = fs.scan(last.path);
         const note = last.notes.find((n: string) => listing.files.includes(n));
-        return { opened, last: { listing, settings: text(`${last.path}/.carbon/typst.json`), note: note ? { path: note, text: text(`${last.path}/${note}`) } : null } };
+        return { opened, last: { listing, settings: text(`${last.path}/.carbon/typst.json`), note: note ? noteAt(`${last.path}/${note}`, note) : null } };
       }
       case 'take_opened_paths': {
         const p = fake.openedPaths;

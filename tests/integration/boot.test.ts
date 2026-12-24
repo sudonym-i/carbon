@@ -17,7 +17,7 @@ describe('boot', () => {
   });
 
   const files = { '/notes/a.typ': '= A', '/notes/b.typ': '= B', '/other/c.typ': '= C' };
-  const reads = (app: Awaited<ReturnType<typeof bootApp>>) => app.fake.calls.filter((c) => /read_text_file|scan_folder|exists|stat$/.test(c.cmd)).map((c) => c.cmd);
+  const reads = (app: Awaited<ReturnType<typeof bootApp>>) => app.fake.calls.filter((c) => /read_file|read_text_file|scan_folder|exists|stat$/.test(c.cmd)).map((c) => c.cmd);
 
   it('gets everything for the last note in one call', async () => {
     const app = await bootApp({ folder: '/notes', files, store: { 'tabs:/notes': JSON.stringify({ paths: ['a.typ', 'b.typ'], active: 1 }) } });

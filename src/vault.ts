@@ -5,7 +5,7 @@
  * Paths handed to and from a vault are relative to `root`, with `/` separators.
  */
 import { invoke } from '@tauri-apps/api/core';
-import { exists, mkdir, readFile, readTextFile, rename, writeFile } from '@tauri-apps/plugin-fs';
+import { exists, mkdir, readFile, rename, writeFile } from '@tauri-apps/plugin-fs';
 
 export interface Listing {
   files: string[];
@@ -20,7 +20,11 @@ export interface Vault {
   list(): Promise<string[]>;
   /** Notes plus every visible subfolder (so empty folders can be shown too). */
   scan(): Promise<Listing>;
+  /** A note's text, with `\n` line endings. Fails for a file that is not UTF-8. */
   read(path: string): Promise<string>;
+  /** The same for a file whose text, as it is on disk, was read elsewhere (at launch). */
+  adopt(path: string, raw: string): string;
+  /** Save a note, with the line endings and byte order mark it was read with. */
   write(path: string, content: string): Promise<void>;
   /** Any file in the vault's folder (images and other attachments). */
   readBytes(path: string): Promise<Uint8Array>;
@@ -38,6 +42,58 @@ export interface Vault {
 
 /** Replaces the file in one step, so a crash midway cannot leave half a note (src-tauri/src/save.rs). */
 const writeText = (abs: string, text: string) => invoke<void>('write_note', new TextEncoder().encode(text), { headers: { path: encodeURIComponent(abs) } });
+
+/**
+ * Not the plugin's `readTextFile`: that one puts `\uFFFD` for whatever is not
+ * UTF-8, and the next save would replace the real text with it for good.
+ */
+async function readText(abs: string): Promise<string> {
+  const bytes = await readFile(abs);
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw new Error(`“${baseName(abs)}” is not UTF-8 text, and saving it from Carbon would damage it. Convert it to UTF-8 first.`);
+  }
+}
+
+const BOM = '\ufeff';
+/** What the editor does not keep of a file's text, to write it back the way it was. */
+class Formats {
+  private byPath = new Map<string, { bom: boolean; eol: string }>();
+
+  /** The text for the editor. */
+  read(path: string, raw: string): string {
+    const bom = raw.startsWith(BOM);
+    const text = bom ? raw.slice(1) : raw;
+    if (!text.includes('\r')) {
+      if (bom) this.byPath.set(path, { bom, eol: '\n' });
+      else this.byPath.delete(path);
+      return text;
+    }
+    // Where a file mixes them, the most frequent one.
+    const count = new Map<string, number>();
+    for (const [eol] of text.matchAll(/\r\n?|\n/g)) count.set(eol, (count.get(eol) ?? 0) + 1);
+    const [eol] = [...count].reduce((a, b) => (b[1] > a[1] ? b : a));
+    this.byPath.set(path, { bom, eol });
+    return text.replace(/\r\n?/g, '\n');
+  }
+
+  /** The text for the disk. */
+  write(path: string, text: string): string {
+    const f = this.byPath.get(path);
+    if (!f) return text;
+    return (f.bom ? BOM : '') + (f.eol === '\n' ? text : text.replace(/\n/g, f.eol));
+  }
+
+  /** A file, or a folder with everything in it, has a new path. */
+  move(from: string, to: string) {
+    for (const [path, f] of [...this.byPath]) {
+      if (path !== from && !path.startsWith(`${from}/`)) continue;
+      this.byPath.delete(path);
+      this.byPath.set(to + path.slice(from.length), f);
+    }
+  }
+}
 
 const trash = (abs: string) => invoke<void>('trash_path', { path: abs });
 
@@ -64,6 +120,7 @@ const join = (root: string, path: string) => {
 export class FolderVault implements Vault {
   readonly kind = 'folder';
   readonly root: string;
+  private formats = new Formats();
   constructor(root: string) {
     this.root = trimEnd(root);
   }
@@ -80,8 +137,11 @@ export class FolderVault implements Vault {
   async scan() {
     return inOrder(await invoke<Listing>('scan_folder', { path: this.root }));
   }
-  read(path: string) {
-    return readTextFile(this.abs(path));
+  async read(path: string) {
+    return this.adopt(path, await readText(this.abs(path)));
+  }
+  adopt(path: string, raw: string) {
+    return this.formats.read(path, raw);
   }
   /** Create the folders above `path` if it is in a subfolder. */
   private async ensureParent(path: string) {
@@ -98,7 +158,7 @@ export class FolderVault implements Vault {
     }
   }
   write(path: string, content: string) {
-    return this.writing(path, () => writeText(this.abs(path), content));
+    return this.writing(path, () => writeText(this.abs(path), this.formats.write(path, content)));
   }
   readBytes(path: string) {
     return readFile(this.abs(path));
@@ -115,6 +175,7 @@ export class FolderVault implements Vault {
   async rename(from: string, to: string) {
     await this.ensureParent(to);
     await rename(this.abs(from), this.abs(to));
+    this.formats.move(from, to);
   }
   mkdir(path: string) {
     return mkdir(this.abs(path), { recursive: true });
@@ -130,6 +191,7 @@ export class FileVault implements Vault {
   readonly kind = 'file';
   readonly root: string;
   readonly file: string;
+  private formats = new Formats();
   constructor(readonly path: string) {
     this.root = parentDir(path);
     this.file = baseName(path);
@@ -148,11 +210,14 @@ export class FileVault implements Vault {
   }
   async read(path: string) {
     this.check(path);
-    return readTextFile(this.path);
+    return this.adopt(path, await readText(this.path));
+  }
+  adopt(path: string, raw: string) {
+    return this.formats.read(path, raw);
   }
   async write(path: string, content: string) {
     this.check(path);
-    await writeText(this.path, content);
+    await writeText(this.path, this.formats.write(path, content));
   }
   abs(path: string) {
     return join(this.root, path);

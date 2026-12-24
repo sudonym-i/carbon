@@ -252,7 +252,8 @@ async function showNow(path: string | null, superseded: () => boolean): Promise<
   let state = states.get(path);
   let text: string | undefined;
   if (!state) {
-    text = ready?.path === path ? ready.text : await requireVault().read(path);
+    const v = requireVault();
+    text = ready?.path === path ? v.adopt(path, ready.text) : await v.read(path);
     if (superseded()) return false;
     known.set(path, text);
   }
