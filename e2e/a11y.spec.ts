@@ -30,6 +30,8 @@ const settings = (pane: string) => async (carbon: Carbon, page: Page) => {
   await carbon.press('Mod+,');
   await page.locator('.set-nav-item', { hasText: pane }).click();
   await expect(page.locator('.set-title')).toContainText(pane);
+  // What was checked, in its final colors.
+  await expect(page.locator('.set-status.ok, .set-python-result.ok').first()).toBeVisible();
 };
 
 const SCREENS: Record<string, (carbon: Carbon, page: Page) => Promise<unknown>> = {
