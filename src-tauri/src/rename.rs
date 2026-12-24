@@ -6,18 +6,14 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use tauri_plugin_fs::FsExt;
+use crate::access;
 
 /// Rename or move `from` to `to`, making the folders above it. Only within what
 /// the user gave Carbon access to.
 #[tauri::command(async)]
-pub fn rename_item(app: tauri::AppHandle, from: PathBuf, to: PathBuf) -> Result<(), String> {
-  let scope = app.fs_scope();
-  for path in [&from, &to] {
-    if !scope.is_allowed(path) {
-      return Err(format!("Carbon has no access to {}", path.display()));
-    }
-  }
+pub fn rename_item<R: tauri::Runtime>(app: tauri::AppHandle<R>, from: PathBuf, to: PathBuf) -> Result<(), String> {
+  access::check(&app, &from)?;
+  access::check(&app, &to)?;
   rename(&from, &to).map_err(|e| match e.kind() {
     io::ErrorKind::AlreadyExists => format!("Something is already at {}", to.display()),
     _ => format!("Could not rename {}: {e}", from.display()),

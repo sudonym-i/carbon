@@ -15,7 +15,8 @@ use std::time::{Duration, Instant};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use tauri::ipc::Channel;
 use tauri::{Manager, Resource, ResourceId, Webview};
-use tauri_plugin_fs::FsExt;
+
+use crate::access;
 
 struct Watching(#[allow(dead_code)] RecommendedWatcher);
 impl Resource for Watching {}
@@ -23,11 +24,9 @@ impl Resource for Watching {}
 /// Report changes at `path` (and below it, when `recursive`) once they pause
 /// for `delay_ms`. Ends when the returned resource is closed.
 #[tauri::command(async)]
-pub fn watch_path(webview: Webview, path: String, recursive: bool, delay_ms: u64, on_change: Channel<Vec<Event>>) -> Result<ResourceId, String> {
+pub fn watch_path<R: tauri::Runtime>(webview: Webview<R>, path: String, recursive: bool, delay_ms: u64, on_change: Channel<Vec<Event>>) -> Result<ResourceId, String> {
   let path = Path::new(&path);
-  if !webview.fs_scope().is_allowed(path) {
-    return Err(format!("Carbon has no access to {}", path.display()));
-  }
+  access::check(&webview, path)?;
   let watching = start(path, recursive, Duration::from_millis(delay_ms), move |events| {
     let _ = on_change.send(events);
   })

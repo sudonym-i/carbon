@@ -8,19 +8,18 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use tauri::ipc::{InvokeBody, Request};
-use tauri_plugin_fs::FsExt;
+
+use crate::access;
 
 /// Write the body (the file's bytes) to the path in the `path` header (percent-encoded).
 /// With a `new` header, only if nothing is there.
 #[tauri::command]
-pub async fn write_note(app: tauri::AppHandle, request: Request<'_>) -> Result<(), String> {
+pub async fn write_note<R: tauri::Runtime>(app: tauri::AppHandle<R>, request: Request<'_>) -> Result<(), String> {
   let InvokeBody::Raw(bytes) = request.body() else { return Err("Expected the file's bytes".into()) };
   let path = request.headers().get("path").ok_or("No path given")?;
   let path = percent_encoding::percent_decode(path.as_bytes()).decode_utf8().map_err(|e| e.to_string())?;
   let path = PathBuf::from(path.as_ref());
-  if !app.fs_scope().is_allowed(&path) {
-    return Err(format!("Carbon has no access to {}", path.display()));
-  }
+  access::check(&app, &path)?;
   let bytes = bytes.clone();
   let write = if request.headers().contains_key("new") { create } else { write };
   // Waiting for the disk must not hold up other commands.
@@ -257,6 +256,61 @@ mod tests {
     overwrite(&note, b"longer again").unwrap();
     assert_eq!(fs::read(&note).unwrap(), b"longer again");
     fs::remove_dir_all(&dir).unwrap();
+  }
+
+  const SAVING: &str = "CARBON_TEST_SAVING";
+  /// One version of a note: large, so that a kill hits every stage of a save.
+  fn version(n: usize) -> Vec<u8> {
+    vec![b'a' + (n % 26) as u8; 2_000_000 + n % 26]
+  }
+
+  /// Not a test by itself: the program that `killed_at_any_moment_leaves_a_whole_note` kills.
+  #[test]
+  #[ignore = "started by another test"]
+  fn saves_until_killed() {
+    let Some(note) = std::env::var_os(SAVING) else { return };
+    for n in 1.. {
+      write(Path::new(&note), &version(n)).unwrap();
+    }
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn killed_at_any_moment_leaves_a_whole_note() {
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    let dir = temp("killed");
+    let note = dir.join("a.typ");
+    write(&note, &version(0)).unwrap();
+    let mut versions = std::collections::HashSet::new();
+    let mut midway = 0;
+    for round in 0..40 {
+      let before = fs::read(&note).unwrap();
+      let mut child = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "save::tests::saves_until_killed", "--ignored"])
+        .env(SAVING, &note)
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+      let end = Instant::now() + Duration::from_secs(10);
+      while fs::metadata(&note).unwrap().len() == before.len() as u64 && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(1));
+      }
+      std::thread::sleep(Duration::from_micros(round * 370));
+      child.kill().unwrap();
+      child.wait().unwrap();
+      let now = fs::read(&note).unwrap();
+      let n = usize::from(now[0] - b'a');
+      assert!(now == version(n), "round {round}: {} bytes, starts with {:?}", now.len(), now[0] as char);
+      versions.insert(n);
+      for left in fs::read_dir(&dir).unwrap().flatten().filter(|e| e.path() != note) {
+        midway += 1;
+        fs::remove_file(left.path()).unwrap();
+      }
+    }
+    fs::remove_dir_all(&dir).unwrap();
+    // Otherwise this tested nothing.
+    assert!(versions.len() > 1 && midway > 5, "{} versions, {midway} saves cut short", versions.len());
   }
 
   /// A small disk of its own, filled up.

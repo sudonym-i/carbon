@@ -1,3 +1,4 @@
+mod access;
 #[cfg(target_os = "macos")]
 mod alloc;
 mod app_icon;
@@ -59,14 +60,12 @@ fn launch_milestones(started: tauri::State<Started>, at: std::collections::BTree
 /// the user already gave Carbon access to, so the webview can't launch
 /// arbitrary files or apps through it.
 #[tauri::command]
-fn open_folder(app: tauri::AppHandle, path: String) -> Result<(), String> {
+fn open_folder<R: tauri::Runtime>(app: tauri::AppHandle<R>, path: String) -> Result<(), String> {
   let p = PathBuf::from(&path);
   if !p.is_dir() {
     return Err(format!("Not a folder: {path}"));
   }
-  if !app.fs_scope().is_allowed(&p) {
-    return Err(format!("Carbon has no access to {path}"));
-  }
+  access::check(&app, &p)?;
   app.opener().open_path(path, None::<&str>).map_err(|e| e.to_string())
 }
 

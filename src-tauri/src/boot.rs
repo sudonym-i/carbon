@@ -4,10 +4,9 @@
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use tauri_plugin_fs::FsExt;
 
-use crate::PendingOpens;
 use crate::scan::{Listing, scan};
+use crate::{PendingOpens, access};
 
 /// The folder or file that was open when Carbon last quit.
 #[derive(Deserialize)]
@@ -49,14 +48,13 @@ pub struct Boot {
 }
 
 #[tauri::command(async)]
-pub fn boot(app: tauri::AppHandle, pending: tauri::State<PendingOpens>, last: Option<Last>) -> Boot {
+pub fn boot<R: tauri::Runtime>(app: tauri::AppHandle<R>, pending: tauri::State<PendingOpens>, last: Option<Last>) -> Boot {
   let opened: Vec<Opened> = pending
     .take()
     .into_iter()
     .map(|path| Opened { kind: if Path::new(&path).is_dir() { "folder" } else { "file" }, path })
     .collect();
-  let scope = app.fs_scope();
-  let last = if opened.is_empty() { last.and_then(|l| contents(&l, &|p| scope.is_allowed(p))) } else { None };
+  let last = if opened.is_empty() { last.and_then(|l| contents(&l, &|p| access::allowed(&app, p))) } else { None };
   Boot { opened, last }
 }
 
