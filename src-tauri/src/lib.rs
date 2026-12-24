@@ -5,6 +5,7 @@ mod boot;
 mod compiler;
 mod kernel;
 mod quit;
+mod rename;
 mod save;
 mod scan;
 mod trash_bin;
@@ -140,6 +141,7 @@ pub fn run() {
       app_icon::set_app_icon,
       boot::boot,
       quit::finish_quit,
+      rename::rename_item,
       save::write_note,
       scan::scan_folder,
       trash_bin::trash_path,

@@ -54,14 +54,14 @@
   "reviewed": {
     "src-tauri/src/scan.rs": "0fa450ffb8539e68c769187d4fc5cdb096cca1e6",
     "src-tauri/src/trash_bin.rs": "e44aa062f9f2b8441507d2bc708036daa88669f6",
-    "src-tauri/src/watch.rs": "aaf5bd7bb64630f2d2144c1b3c3809a358faf342",
+    "src-tauri/src/watch.rs": "07967d4465e752ebc7cb873be5356149041c54d0",
     "src/app/start.ts": "b2640f533a27781e232bb0f416137cfe4dd3312e",
-    "src/app/vaults.ts": "05ffd5a2b28fcfbbec63f53353d207ee0ee485a5",
+    "src/app/vaults.ts": "305add9aea94e57bc82b419f9ea751f45a18fe6f",
     "src/platform.ts": "3a02d56a437a16adc3f15d772c40c90359108ba6",
     "web/app/platform.ts": "7d941e5dc6d0858f222551aff9c5f5c5f651d431",
     "web/app/start.ts": "b2d19ffdda03f1674186a26d9bc11554b27cddd4",
     "web/app/vaults.ts": "2bbfe1b37790354d73c77d8b387dccb99b2c6fc8",
-    "web/files/store.ts": "d256aaf123fc28ad1db81cc3cd98d240f6c076d3",
+    "web/files/store.ts": "1bebd3cce46410954784e615c0f74a0b8ed4503f",
     "web/main.ts": "e0327c5cbd3b5254cbe7201dcb1da628d7f8baab",
     "web/web.css": "7a52bba1b6f2c4eb028c5aa47391021de3f565c4"
   }

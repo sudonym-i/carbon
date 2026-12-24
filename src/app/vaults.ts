@@ -33,7 +33,7 @@ export function forgetRecent(ref: VaultRef) {
 
 async function use(v: Vault, ready?: Preread) {
   try {
-    await loadVault(v, ready);
+    if (!(await loadVault(v, ready))) return false;
   } catch (e) {
     toast(String((e as Error).message ?? e), { kind: 'error', title: `Could not open “${v.name}”` });
     return false;
@@ -104,8 +104,12 @@ export function folderCommands(): Item[] {
 }
 
 export async function closeVault() {
+  try {
+    await loadVault(null);
+  } catch (e) {
+    return toast(String((e as Error).message ?? e), { kind: 'error', title: 'Could not close the folder' });
+  }
   store.set('last-vault', '');
-  await loadVault(null);
 }
 
 export async function revealInFinder() {

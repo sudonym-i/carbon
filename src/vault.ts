@@ -5,7 +5,7 @@
  * Paths handed to and from a vault are relative to `root`, with `/` separators.
  */
 import { invoke } from '@tauri-apps/api/core';
-import { exists, mkdir, readFile, rename, writeFile } from '@tauri-apps/plugin-fs';
+import { exists, mkdir, readFile, writeFile } from '@tauri-apps/plugin-fs';
 
 export interface Listing {
   files: string[];
@@ -26,6 +26,8 @@ export interface Vault {
   adopt(path: string, raw: string): string;
   /** Save a note, with the line endings and byte order mark it was read with. */
   write(path: string, content: string): Promise<void>;
+  /** Save a new note. Fails if something is there already. */
+  create(path: string, content: string): Promise<void>;
   /** Any file in the vault's folder (images and other attachments). */
   readBytes(path: string): Promise<Uint8Array>;
   writeBytes(path: string, content: Uint8Array): Promise<void>;
@@ -34,6 +36,7 @@ export interface Vault {
   abs(path: string): string;
   /** Move a note to the system trash. */
   remove(path: string): Promise<void>;
+  /** Rename or move a note or folder, making the folders above `to`. Fails if something is there already. */
   rename(from: string, to: string): Promise<void>;
   mkdir(path: string): Promise<void>;
   /** Move a folder and everything in it to the system trash. */
@@ -41,7 +44,8 @@ export interface Vault {
 }
 
 /** Replaces the file in one step, so a crash midway cannot leave half a note (src-tauri/src/save.rs). */
-const writeText = (abs: string, text: string) => invoke<void>('write_note', new TextEncoder().encode(text), { headers: { path: encodeURIComponent(abs) } });
+const writeText = (abs: string, text: string, isNew = false) =>
+  invoke<void>('write_note', new TextEncoder().encode(text), { headers: { path: encodeURIComponent(abs), ...(isNew && { new: '1' }) } });
 
 /**
  * Not the plugin's `readTextFile`: that one puts `\uFFFD` for whatever is not
@@ -160,6 +164,10 @@ export class FolderVault implements Vault {
   write(path: string, content: string) {
     return this.writing(path, () => writeText(this.abs(path), this.formats.write(path, content)));
   }
+  async create(path: string, content: string) {
+    await this.writing(path, () => writeText(this.abs(path), content, true));
+    this.adopt(path, content); // an earlier note of this name may have had other line endings
+  }
   readBytes(path: string) {
     return readFile(this.abs(path));
   }
@@ -173,8 +181,7 @@ export class FolderVault implements Vault {
     return trash(this.abs(path));
   }
   async rename(from: string, to: string) {
-    await this.ensureParent(to);
-    await rename(this.abs(from), this.abs(to));
+    await invoke<void>('rename_item', { from: this.abs(from), to: this.abs(to) });
     this.formats.move(from, to);
   }
   mkdir(path: string) {
@@ -235,6 +242,9 @@ export class FileVault implements Vault {
   async remove(path: string) {
     this.check(path);
     await trash(this.path);
+  }
+  async create(): Promise<void> {
+    throw new Error('Open the folder to create notes.');
   }
   async rename(): Promise<void> {
     throw new Error('Open the folder to rename notes.');
