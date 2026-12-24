@@ -38,16 +38,13 @@ h1, h2 { font-family: Saint, 'Times New Roman', serif; font-weight: 400; }
 .sky::after { z-index: -1; background: linear-gradient(transparent 58%, var(--ground) 97%); }
 
 .cover { container-type: inline-size; padding: 76px var(--gap) 0; }
-/* The name, no taller than leaves room for the words under it on the first screen. */
+/* The name, no taller than leaves room for the line under it on the first screen. */
 .cover > * { --name: min(35cqw, 62svh); }
 .wordmark { font-size: var(--name); line-height: 0.9; text-align: center; white-space: nowrap; }
 [data-letter] { display: inline-block; }
-.pitch { position: relative; display: grid; justify-items: center; gap: 12px; margin-top: calc(20px - var(--name) * 0.175); text-align: center; }
+.tagline { position: relative; margin-top: calc(24px - var(--name) * 0.165); font: 400 clamp(30px, 5vw, 92px)/1.05 Saint, 'Times New Roman', serif; text-align: center; text-wrap: balance; }
 /* The painting goes darker behind the words, so they read over its light parts. */
-.pitch::before { content: ''; position: absolute; z-index: -1; inset: -40% 0; background: radial-gradient(closest-side, rgb(7 7 7 / 0.72), rgb(7 7 7 / 0.5) 45%, transparent); pointer-events: none; }
-.pitch p { max-width: 34em; font-size: clamp(16px, 1.3vw, 20px); text-wrap: balance; }
-.pitch .tagline { max-width: none; font: 400 clamp(30px, 4.6vw, 80px)/1.05 Saint, 'Times New Roman', serif; }
-.pitch a { text-underline-offset: 3px; }
+.tagline::before { content: ''; position: absolute; z-index: -1; inset: -90% 0; background: radial-gradient(closest-side, rgb(7 7 7 / 0.72), rgb(7 7 7 / 0.5) 45%, transparent); pointer-events: none; }
 
 /* One feature to a screen. Each has its own ground and layout; --w is how wide
    the window can be while all of it still fits on the screen. */
@@ -131,7 +128,7 @@ footer { width: min(1400px, 100% - 2 * var(--gap)); display: flex; flex-wrap: wr
   [data-letter]:nth-child(3) { --wait: 0.07s; }
   [data-letter]:nth-child(5) { --wait: 0.28s; }
   [data-letter]:nth-child(6) { --wait: 0.21s; }
-  .pitch { animation: sharp 1.2s linear 0.3s backwards; }
+  .tagline { animation: sharp 1.2s linear 0.3s backwards; }
   [data-reveal] { transition: opacity 0.45s ease-out, transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1); }
   .below { opacity: 0; transform: translateY(24px); }
   @supports (animation-timeline: view()) {
