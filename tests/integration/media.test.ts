@@ -134,6 +134,39 @@ describe('folder Typst settings', () => {
     expect(app.fake.unknown).toEqual([]);
   });
 
+  const change = async (size: string) => {
+    const { update } = await import('../../src/app/settings');
+    update((s) => ({ ...s, values: { ...s.values, 'text.size': size } }));
+  };
+
+  it('a change is saved when Carbon quits or opens another folder right after', async () => {
+    const app = await bootApp({ folder: '/n', files: { '/n/a.typ': '', '/m/b.typ': '' } });
+    await change('13pt');
+    app.fake.emit('save-before-quit', null);
+    await until(() => app.fake.quits.length);
+    expect(app.fake.fs.readText('/n/.carbon/typst.json')).toContain('13pt');
+    await change('14pt');
+    const { FolderVault } = await import('../../src/vault');
+    await app.notes.loadVault(new FolderVault('/m'));
+    await change('15pt');
+    await until(() => app.fake.fs.exists('/m/.carbon/typst.json'), { message: 'the settings of the other folder' });
+    expect(app.fake.fs.readText('/n/.carbon/typst.json')).toContain('14pt');
+    expect(app.fake.fs.readText('/m/.carbon/typst.json')).toContain('15pt');
+  });
+
+  it.each([
+    ['broken', '<<<<<<< HEAD\n{"values":{}}'],
+    ['not UTF-8', new Uint8Array([0x7b, 0xe9, 0x7d])],
+  ])('a settings file that is %s is kept when new settings replace it', async (_what, content) => {
+    const app = await bootApp({ folder: '/n', files: { '/n/a.typ': '', '/n/.carbon/typst.json': content } });
+    const before = [...app.fake.fs.read('/n/.carbon/typst.json')];
+    await change('13pt');
+    await change('14pt');
+    await until(() => app.fake.fs.readText('/n/.carbon/typst.json').includes('14pt'), { message: 'saved' });
+    expect([...app.fake.fs.read('/n/.carbon/typst.unreadable.json')]).toEqual(before);
+    expect(app.toasts().join()).toMatch(/typst\.unreadable\.json/);
+  });
+
   it('corrupt settings fall back to empty', async () => {
     const app = await bootApp({ folder: '/n', files: { '/n/a.typ': '', '/n/.carbon/typst.json': '{nope' } });
     expect(app.state.vault.get()).not.toBeNull();
