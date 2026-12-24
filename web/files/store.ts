@@ -16,6 +16,7 @@ const parentOf = (path: string) => path.slice(0, path.lastIndexOf('/'));
 const inside = (dir: string) => IDBKeyRange.bound(`${dir}/`, `${dir}0`, true, true);
 const taken = (path: string) => new Error(`Something is already at ${path}`);
 const missing = (path: string) => new Error(`No such file or folder: ${path}`);
+const full = () => new Error('This browser’s storage is full. Free some space on this device, or delete notes you no longer need.');
 
 let opened: Promise<IDBDatabase> | null = null;
 let db: IDBDatabase | null = null;
@@ -45,7 +46,7 @@ async function transact<T>(mode: IDBTransactionMode, work: (entries: IDBObjectSt
   return new Promise<T>((resolve, reject) => {
     let req: IDBRequest<T> | void;
     tx.oncomplete = () => resolve(req ? req.result : (undefined as T));
-    tx.onabort = () => reject(tx.error ?? new Error('The browser could not store this.'));
+    tx.onabort = () => reject(tx.error?.name === 'QuotaExceededError' ? full() : (tx.error ?? new Error('The browser could not store this.')));
     req = work(tx.objectStore(STORE));
   });
 }

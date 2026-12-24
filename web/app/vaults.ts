@@ -18,13 +18,13 @@ const IMPORTABLE = ['typ', 'png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'bib', 'c
 
 const failed = (title: string) => (e: unknown) => void toast(String((e as Error)?.message ?? e), { kind: 'error', title });
 
-/** `name`, or `name 2`, … if that is taken in the notes' top folder. */
-async function freeName(name: string): Promise<string> {
+/** `name`, or `name 2`, … if that is taken in the notes' top folder, or by another file about to go there. */
+async function freeName(name: string, others: string[] = []): Promise<string> {
   const dot = name.lastIndexOf('.');
   const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
   for (let n = 1; ; n++) {
     const free = n === 1 ? name : `${stem} ${n}${ext}`;
-    if (!(await store.exists(`${ROOT}/${free}`))) return free;
+    if (!others.includes(free) && !(await store.exists(`${ROOT}/${free}`))) return free;
   }
 }
 
@@ -38,7 +38,7 @@ async function bringIn(files: { path: string; file: File }[]) {
 
 async function importFiles() {
   const files: { path: string; file: File }[] = [];
-  for (const file of await pickFiles({ multiple: true, extensions: IMPORTABLE })) files.push({ path: await freeName(file.name), file });
+  for (const file of await pickFiles({ multiple: true, extensions: IMPORTABLE })) files.push({ path: await freeName(file.name, files.map((f) => f.path)), file });
   if (files.length) await bringIn(files);
 }
 

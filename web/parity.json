@@ -60,8 +60,8 @@
     "src/platform.ts": "3a02d56a437a16adc3f15d772c40c90359108ba6",
     "web/app/platform.ts": "7d941e5dc6d0858f222551aff9c5f5c5f651d431",
     "web/app/start.ts": "b2d19ffdda03f1674186a26d9bc11554b27cddd4",
-    "web/app/vaults.ts": "2bbfe1b37790354d73c77d8b387dccb99b2c6fc8",
-    "web/files/store.ts": "1bebd3cce46410954784e615c0f74a0b8ed4503f",
+    "web/app/vaults.ts": "1bb77ef595771da362ca53f763af756d1488926e",
+    "web/files/store.ts": "e9dfdd886dd5108ad649a6f369fa101decf8f71e",
     "web/main.ts": "e0327c5cbd3b5254cbe7201dcb1da628d7f8baab",
     "web/web.css": "7a52bba1b6f2c4eb028c5aa47391021de3f565c4"
   }
