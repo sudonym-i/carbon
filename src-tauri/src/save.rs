@@ -3,7 +3,7 @@
 //! which then takes the note's place.
 
 use std::fs::{self, File, Metadata, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -11,6 +11,7 @@ use tauri::ipc::{InvokeBody, Request};
 use tauri_plugin_fs::FsExt;
 
 /// Write the body (the file's bytes) to the path in the `path` header (percent-encoded).
+/// With a `new` header, only if nothing is there.
 #[tauri::command]
 pub async fn write_note(app: tauri::AppHandle, request: Request<'_>) -> Result<(), String> {
   let InvokeBody::Raw(bytes) = request.body() else { return Err("Expected the file's bytes".into()) };
@@ -21,10 +22,22 @@ pub async fn write_note(app: tauri::AppHandle, request: Request<'_>) -> Result<(
     return Err(format!("Carbon has no access to {}", path.display()));
   }
   let bytes = bytes.clone();
+  let write = if request.headers().contains_key("new") { create } else { write };
   // Waiting for the disk must not hold up other commands.
   tauri::async_runtime::spawn_blocking(move || write(&path, &bytes).map_err(|e| format!("Could not write {}: {e}", path.display())))
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Write a file that must not be there yet. Leaves none behind when that fails.
+fn create(path: &Path, bytes: &[u8]) -> io::Result<()> {
+  let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+  let result = file.write_all(bytes).and_then(|()| file.sync_all());
+  drop(file);
+  if result.is_err() {
+    let _ = fs::remove_file(path);
+  }
+  result
 }
 
 fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -42,13 +55,36 @@ fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
   match (replace(&target, old.as_ref(), bytes), old) {
     // Not possible here (a folder that takes no new files, a file with other
     // names or another owner, one held open on Windows): write into the file.
-    (Err(_), Some(_)) => {
-      let mut file = OpenOptions::new().write(true).truncate(true).open(&target)?;
-      file.write_all(bytes)?;
-      file.sync_all()
-    }
+    (Err(e), Some(_)) if !no_room(&e) => overwrite(&target, bytes),
     (result, _) => result,
   }
+}
+
+/// The disk cannot take the text, wherever it goes. Writing into the note
+/// would then only destroy the version that is there.
+fn no_room(e: &io::Error) -> bool {
+  use io::ErrorKind::{FileTooLarge, QuotaExceeded, StorageFull, WriteZero};
+  #[cfg(unix)]
+  if e.raw_os_error() == Some(libc::EIO) {
+    return true;
+  }
+  matches!(e.kind(), StorageFull | QuotaExceeded | FileTooLarge | WriteZero)
+}
+
+/// Write into the file itself. When that fails midway, put the old text back:
+/// the room it took is not given up before the new one is written.
+fn overwrite(target: &Path, bytes: &[u8]) -> io::Result<()> {
+  let old = fs::read(target)?;
+  let mut file = OpenOptions::new().write(true).open(target)?;
+  let mut put = |bytes: &[u8]| {
+    file.seek(SeekFrom::Start(0))?;
+    file.write_all(bytes)?;
+    file.set_len(bytes.len() as u64)?;
+    file.sync_all()
+  };
+  put(bytes).inspect_err(|_| {
+    let _ = put(&old);
+  })
 }
 
 /// Removes the temporary file unless it took the note's place.
@@ -185,5 +221,84 @@ mod tests {
     let tag = Command::new("xattr").args(["-p", "carbon.test"]).arg(&note).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&tag.stdout).trim(), "kept");
     fs::remove_dir_all(&dir).unwrap();
+  }
+
+  #[test]
+  fn a_full_disk_is_no_reason_to_write_into_the_note() {
+    for kind in [io::ErrorKind::StorageFull, io::ErrorKind::QuotaExceeded, io::ErrorKind::FileTooLarge] {
+      assert!(no_room(&kind.into()), "{kind}");
+    }
+    #[cfg(unix)]
+    for code in [libc::ENOSPC, libc::EDQUOT, libc::EIO] {
+      assert!(no_room(&io::Error::from_raw_os_error(code)), "{code}");
+    }
+    for kind in [io::ErrorKind::PermissionDenied, io::ErrorKind::ReadOnlyFilesystem, io::ErrorKind::Other] {
+      assert!(!no_room(&kind.into()), "{kind}");
+    }
+  }
+
+  #[test]
+  fn a_new_note_replaces_nothing() {
+    let dir = temp("new");
+    let note = dir.join("a.typ");
+    create(&note, b"first").unwrap();
+    assert_eq!(create(&note, b"second").unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::read(&note).unwrap(), b"first");
+    fs::remove_dir_all(&dir).unwrap();
+  }
+
+  #[test]
+  fn writing_into_the_file_fits_it_to_the_text() {
+    let dir = temp("into");
+    let note = dir.join("a.typ");
+    fs::write(&note, "a longer first version").unwrap();
+    overwrite(&note, b"short").unwrap();
+    assert_eq!(fs::read(&note).unwrap(), b"short");
+    overwrite(&note, b"longer again").unwrap();
+    assert_eq!(fs::read(&note).unwrap(), b"longer again");
+    fs::remove_dir_all(&dir).unwrap();
+  }
+
+  /// A small disk of its own, filled up.
+  #[cfg(target_os = "macos")]
+  #[test]
+  fn a_full_disk_keeps_the_old_version() {
+    use std::process::{Command, Stdio};
+    let dir = temp("full");
+    let (image, disk) = (dir.join("small.dmg"), dir.join("disk"));
+    let hdiutil = |args: &[&str]| assert!(Command::new("hdiutil").args(args).stdout(Stdio::null()).status().unwrap().success(), "{args:?}");
+    hdiutil(&["create", "-size", "4m", "-fs", "HFS+", "-volname", "carbon-test", image.to_str().unwrap()]);
+    hdiutil(&["attach", "-nobrowse", "-mountpoint", disk.to_str().unwrap(), image.to_str().unwrap()]);
+    let result = std::panic::catch_unwind(|| {
+      let old = vec![b'o'; 300_000];
+      let (note, twin) = (disk.join("a.typ"), disk.join("b.typ"));
+      write(&note, &old).unwrap();
+      // Has another name, so it can only be written into.
+      write(&twin, &old).unwrap();
+      fs::hard_link(&twin, disk.join("b2.typ")).unwrap();
+      let mut fill = File::create(disk.join("fill")).unwrap();
+      while fill.write_all(&[0; 4096]).is_ok() {}
+      let _ = fill.sync_all();
+      drop(fill);
+      let new = vec![b'n'; 3_000_000];
+      for path in [&note, &twin] {
+        let e = write(path, &new).unwrap_err();
+        assert!(no_room(&e), "{e}");
+        assert!(fs::read(path).unwrap() == old, "{} was damaged", path.display());
+      }
+      assert!(no_room(&create(&disk.join("new.typ"), &new).unwrap_err()));
+      assert!(!disk.join("new.typ").exists());
+      let left = fs::read_dir(&disk).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".tmp")).count();
+      assert_eq!(left, 0);
+      // With room again, the same save works.
+      fs::remove_file(disk.join("fill")).unwrap();
+      write(&note, b"second").unwrap();
+      assert_eq!(fs::read(&note).unwrap(), b"second");
+    });
+    hdiutil(&["detach", "-force", disk.to_str().unwrap()]);
+    fs::remove_dir_all(&dir).unwrap();
+    if let Err(e) = result {
+      std::panic::resume_unwind(e);
+    }
   }
 }
