@@ -100,6 +100,9 @@ try {
  *    layer and never runs from innerHTML anyway) and the per-snippet
  *    `<style>`: the few rules still needed are in one shared stylesheet,
  *    `TYPST_CSS` in render.ts.
+ *  - Keep only links to the web and mail addresses: a note can come from anyone,
+ *    and `javascript:` would run in the app. Links within the document call a
+ *    script of typst.ts's own viewer.
  *  - Drop `data-tid` node ids (only typst.ts's incremental renderer uses
  *    them), empty clip-path defs and `.000` decimals.
  */
@@ -109,6 +112,8 @@ export function cleanSvg(svg: string): string {
     .replace(/<g transform="scale\([^")]*\)"><\/g>/g, '')
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '')
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '')
+    .replace(/(<a\b[^>]*?) onclick="[^"]*"/g, '$1')
+    .replace(/(<a\b[^>]*?) xlink:href="(?!(?:https?|mailto):)[^"]*"/gi, '$1')
     .replace(/<defs class="clip-path"><\/defs>/g, '')
     .replace(/ data-tid="[^"]*"/g, '')
     .replace(/(\d)\.000(?=[^\d])/g, '$1');
