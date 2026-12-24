@@ -540,7 +540,10 @@ export function openSettingsDialog(initial?: 'python' | 'packages') {
       search.select();
     }
   });
+  // What it shows is of this folder.
+  const stopWatching = vault.subscribe(() => dlg.close());
   dlg.addEventListener('close', () => {
+    stopWatching();
     dismissDialog(dlg);
     focusEditor();
   });
