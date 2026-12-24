@@ -76,6 +76,7 @@ export function editorExtensions(onChange: (state: EditorState, docChanged: bool
     EditorView.lineWrapping,
     EditorState.languageData.of(() => [{ closeBrackets: { brackets: ['(', '[', '{', '$'] } }]),
     placeholder('Start writing Typst…'),
+    EditorView.contentAttributes.of({ 'aria-label': 'Note' }),
     keymap.of([
       { key: 'Shift-Enter', run: runCellCommand },
       { key: 'Mod-Shift-Enter', run: runAllCommand },

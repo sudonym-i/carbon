@@ -64,6 +64,7 @@
     "codemirror": "^6.0.2"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.65.1",
     "@tauri-apps/cli": "^2.12.6",
     "@types/node": "^26.6.6",

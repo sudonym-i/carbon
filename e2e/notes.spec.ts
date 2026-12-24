@@ -43,7 +43,7 @@ test('tabs: new tab, switch, close', async ({ carbon, page }) => {
   await expect(page.locator('.tab')).toHaveCount(2);
   await page.locator('.tab', { hasText: 'Alpha' }).click();
   expect(await carbon.editorText()).toBe('= Alpha\n');
-  await page.getByRole('button', { name: 'Close Alpha' }).click();
+  await page.locator('.tab', { hasText: 'Alpha' }).locator('.tab-close').click();
   await expect(page.locator('.tab')).toHaveCount(1);
   await expect(page.locator('.tab.active')).toContainText('Beta');
 });
