@@ -22,6 +22,43 @@ describe('images', () => {
     expect([...app.fake.fs.read(path)]).toEqual([137, 80, 78, 71]);
   });
 
+  const paste = (app: Awaited<ReturnType<typeof bootApp>>, byte: number) => {
+    const event = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent;
+    Object.defineProperty(event, 'clipboardData', { value: { files: [new File([new Uint8Array([byte])], 'image.png', { type: 'image/png' })] } });
+    app.view().contentDOM.dispatchEvent(event);
+  };
+
+  it('a slow image goes into the note it was pasted in, not the one open by then', async () => {
+    const app = await bootApp({ folder: '/n', files: { '/n/a.typ': 'one', '/n/b.typ': 'two' } });
+    app.fake.delay = (cmd) => (cmd === 'plugin:fs|write_file' ? new Promise((r) => setTimeout(r, 100)) : undefined);
+    paste(app, 1);
+    await app.notes.openNote('b.typ');
+    await until(() => /^one\n#image\("assets\/pasted .*"\)\n$/.test(app.fake.fs.readText('/n/a.typ')), { message: 'the image in a.typ' });
+    expect(app.view().state.doc.toString()).toBe('two');
+  });
+
+  it('says where the image is when its note was closed by then', async () => {
+    const app = await bootApp({ folder: '/n', files: { '/n/a.typ': 'one', '/m/b.typ': 'two' } });
+    app.fake.delay = (cmd) => (cmd === 'plugin:fs|write_file' ? new Promise((r) => setTimeout(r, 100)) : undefined);
+    paste(app, 1);
+    await new Promise((r) => setTimeout(r, 20));
+    const { FolderVault } = await import('../../src/vault');
+    await app.notes.loadVault(new FolderVault('/m'));
+    await until(() => /assets\/pasted/.test(app.toasts().join()), { message: 'toast' });
+    expect(app.view().state.doc.toString()).toBe('two');
+    expect([...app.fake.fs.files.keys()].filter((f) => f.startsWith('/m/'))).toEqual(['/m/b.typ']);
+  });
+
+  it('two images pasted in the same second are both kept', async () => {
+    const app = await bootApp({ folder: '/n', files: { '/n/a.typ': '' } });
+    app.fake.delay = (cmd) => (cmd === 'plugin:fs|write_file' ? new Promise((r) => setTimeout(r, 20)) : undefined);
+    paste(app, 1);
+    paste(app, 2);
+    await until(() => (app.view().state.doc.toString().match(/#image/g) ?? []).length === 2, { message: 'both images' });
+    const saved = [...app.fake.fs.files].filter(([f]) => f.startsWith('/n/assets/')).map(([, bytes]) => bytes[0]);
+    expect(saved.sort()).toEqual([1, 2]);
+  });
+
   it('single-file mode refuses with a toast', async () => {
     const app = await bootApp({ file: '/n/a.typ', files: { '/n/a.typ': '' } });
     const { insertImage } = await import('../../src/app/images');
