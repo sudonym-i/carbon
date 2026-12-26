@@ -1,5 +1,6 @@
 /** What can go wrong with notes that only live in a browser: no room, no network, other tabs, names that clash. */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { test } from './fixtures';
 
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
 const editor = (page: Page) => page.locator('.cm-content');

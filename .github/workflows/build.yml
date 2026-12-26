@@ -1,0 +1,113 @@
+name: build
+
+# The installers for every system Carbon runs on, each built and tested on that
+# system: unit tests, the Rust and Python suites, then the built app itself.
+# Slow, so only for native changes, releases, and by hand.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - src-tauri/**
+      - scripts/app-*.mjs
+      - .github/workflows/build.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS arm64, os: macos-15, target: aarch64-apple-darwin }
+          - { name: macOS x64, os: macos-15-intel, target: x86_64-apple-darwin }
+          # The oldest Ubuntu with WebKitGTK 4.1: what is built there also runs on newer systems.
+          - { name: Linux x64, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { name: Linux arm64, os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+          - { name: Windows x64, os: windows-2025, target: x86_64-pc-windows-msvc, edgedriver: win64 }
+          - { name: Windows arm64, os: windows-11-arm, target: aarch64-pc-windows-msvc, edgedriver: arm64 }
+    defaults:
+      run:
+        shell: bash
+    env:
+      BUNDLES: src-tauri/target/${{ matrix.target }}/release/bundle
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 12 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: '${{ matrix.target }}' }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri, key: '${{ matrix.target }}' }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev \
+            webkit2gtk-driver xvfb openbox wmctrl dbus-x11 rpm desktop-file-utils
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: python -m unittest discover -s src-tauri/kernel/tests
+      - run: pnpm tauri build --target ${{ matrix.target }}
+        env: { APPIMAGE_EXTRACT_AND_RUN: '1' }
+      - name: Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --target ${{ matrix.target }}
+
+      - run: cargo install tauri-driver --locked
+        if: runner.os != 'macOS'
+      - name: The app (Linux, from the .deb and the AppImage)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ./$BUNDLES/deb/*.deb
+          desktop-file-validate /usr/share/applications/Carbon.desktop
+          drive() { dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' sh -c 'openbox & sleep 1; exec node scripts/app-e2e.mjs "$@"' sh "$@"; }
+          drive /usr/bin/carbon test-results/app/deb
+          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE"/$BUNDLES/appimage/*.AppImage --appimage-extract > /dev/null)
+          drive "$RUNNER_TEMP/squashfs-root/AppRun" test-results/app/appimage
+      - name: The app (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $version = (Get-ItemProperty $key).pv
+          Invoke-WebRequest "https://msedgedriver.microsoft.com/$version/edgedriver_${{ matrix.edgedriver }}.zip" -OutFile "$env:RUNNER_TEMP\edgedriver.zip"
+          Expand-Archive "$env:RUNNER_TEMP\edgedriver.zip" "$env:RUNNER_TEMP\edgedriver"
+          $env:EDGEDRIVER = "$env:RUNNER_TEMP\edgedriver\msedgedriver.exe"
+          node scripts/app-e2e.mjs src-tauri/target/${{ matrix.target }}/release/carbon.exe
+          exit $LASTEXITCODE
+      - name: The app (macOS, from the .dmg)
+        if: runner.os == 'macOS'
+        run: node scripts/app-launch.mjs $BUNDLES/dmg/*.dmg
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-e2e ${{ matrix.name }}
+          path: test-results/app/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Carbon ${{ matrix.name }}
+          if-no-files-found: error
+          path: |
+            ${{ env.BUNDLES }}/dmg/*.dmg
+            ${{ env.BUNDLES }}/deb/*.deb
+            ${{ env.BUNDLES }}/rpm/*.rpm
+            ${{ env.BUNDLES }}/appimage/*.AppImage
+            ${{ env.BUNDLES }}/msi/*.msi
+            ${{ env.BUNDLES }}/nsis/*.exe

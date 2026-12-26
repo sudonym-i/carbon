@@ -44,6 +44,9 @@ const actionIcons: Record<string, string> = {
   'insert-image': icons.image,
 };
 
+/** Control with a letter edits text on macOS: end of line, delete to its end… */
+const isMac = /Mac/.test(navigator.platform);
+
 export function initShortcuts() {
   document.querySelectorAll<HTMLElement>('[data-action]').forEach((btn) => {
     const a = btn.dataset.action!;
@@ -61,7 +64,7 @@ export function initShortcuts() {
   window.addEventListener(
     'keydown',
     (e) => {
-      const mod = e.metaKey || e.ctrlKey;
+      const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey || e.metaKey;
       if (!mod || e.altKey) return;
       const k = e.key.toLowerCase();
       // Text size: one zoom for the editor and the page preview.
