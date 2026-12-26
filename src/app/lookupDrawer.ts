@@ -104,7 +104,7 @@ function inline(text: string): (string | HTMLElement)[] {
 }
 
 function preview(code: string): HTMLElement {
-  const el = h('div', { class: 'lk-preview cb-loading', 'aria-label': 'Rendered example' });
+  const el = h('div', { class: 'lk-preview cb-loading', role: 'img', 'aria-label': 'Rendered example' });
   renderBlock(code, previewStyle(), '').then((res) => {
     el.classList.remove('cb-loading');
     if ('svg' in res) el.innerHTML = res.svg;
@@ -316,12 +316,11 @@ function symbolTile(s: Sym): HTMLElement {
       type: 'button',
       class: 'lk-sym',
       title,
-      'aria-label': `Insert ${s.name}`,
       onclick: () => insertSymbol(s),
       onmouseenter: () => showSymbolInfo(s),
       onfocus: () => showSymbolInfo(s),
     },
-    h('span', { class: 'lk-sym-char' }, s.char),
+    h('span', { class: 'lk-sym-char', 'aria-hidden': 'true' }, s.char),
     h('span', { class: 'lk-sym-name' }, s.name),
   );
 }

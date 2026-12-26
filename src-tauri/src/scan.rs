@@ -5,7 +5,8 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use tauri_plugin_fs::FsExt;
+
+use crate::access;
 
 #[derive(Serialize, Default, Debug, PartialEq)]
 pub struct Listing {
@@ -19,9 +20,8 @@ pub struct Listing {
 /// `node_modules`. Symlinks are not followed. In no particular order: the
 /// frontend sorts by the user's locale.
 #[tauri::command(async)]
-pub fn scan_folder(app: tauri::AppHandle, path: String) -> Result<Listing, String> {
-  let scope = app.fs_scope();
-  scan(Path::new(&path), &|p| scope.is_allowed(p))
+pub fn scan_folder<R: tauri::Runtime>(app: tauri::AppHandle<R>, path: String) -> Result<Listing, String> {
+  scan(Path::new(&path), &|p| access::allowed(&app, p))
 }
 
 pub fn scan(root: &Path, allowed: &dyn Fn(&Path) -> bool) -> Result<Listing, String> {

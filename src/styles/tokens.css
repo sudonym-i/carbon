@@ -111,8 +111,8 @@
   --gray-6: #e3e3e3;
   --gray-7: #cfcfcf;
   --gray-8: #b0b0b0;
-  --gray-9: #878787;
-  --gray-10: #6b6b6b;
+  --gray-9: #696969; /* the lightest that is readable on --gray-5 and up */
+  --gray-10: #5c5c5c;
   --gray-11: #4f4f4f;
   --gray-12: #111111;
 
@@ -122,11 +122,11 @@
   --accent-soft: rgb(17 17 17 / 0.09);
   --accent-contrast: #fff;
   --link: #184f95;
-  --danger: #c43c3c;
+  --danger: #bd3838;
   --danger-soft: #fbe7e7;
   --danger-fill: #c43c3c;
-  --success: #1e9e3c;
-  --warning: #b27400;
+  --success: #187f2f;
+  --warning: #946000;
 
   --bg-shell: #ececec;
   --bg-popover: #fff;

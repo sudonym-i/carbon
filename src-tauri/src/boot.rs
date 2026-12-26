@@ -4,10 +4,9 @@
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use tauri_plugin_fs::FsExt;
 
-use crate::PendingOpens;
 use crate::scan::{Listing, scan};
+use crate::{PendingOpens, access};
 
 /// The folder or file that was open when Carbon last quit.
 #[derive(Deserialize)]
@@ -49,14 +48,13 @@ pub struct Boot {
 }
 
 #[tauri::command(async)]
-pub fn boot(app: tauri::AppHandle, pending: tauri::State<PendingOpens>, last: Option<Last>) -> Boot {
+pub fn boot<R: tauri::Runtime>(app: tauri::AppHandle<R>, pending: tauri::State<PendingOpens>, last: Option<Last>) -> Boot {
   let opened: Vec<Opened> = pending
     .take()
     .into_iter()
     .map(|path| Opened { kind: if Path::new(&path).is_dir() { "folder" } else { "file" }, path })
     .collect();
-  let scope = app.fs_scope();
-  let last = if opened.is_empty() { last.and_then(|l| contents(&l, &|p| scope.is_allowed(p))) } else { None };
+  let last = if opened.is_empty() { last.and_then(|l| contents(&l, &|p| access::allowed(&app, p))) } else { None };
   Boot { opened, last }
 }
 
@@ -65,11 +63,9 @@ fn contents(last: &Last, allowed: &dyn Fn(&Path) -> bool) -> Option<Contents> {
   if !allowed(root) || !root.exists() {
     return None;
   }
-  // Decoded like the frontend's `TextDecoder`: lossy, and without a byte order mark.
-  let read = |p: &Path| {
-    let bytes = allowed(p).then(|| std::fs::read(p).ok()).flatten()?;
-    Some(String::from_utf8_lossy(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes)).into_owned())
-  };
+  // As it is on disk, byte order mark included: the frontend writes it back the
+  // same way. Nothing if it is not UTF-8, which the frontend then reports.
+  let read = |p: &Path| allowed(p).then(|| std::fs::read(p).ok()).flatten().and_then(|bytes| String::from_utf8(bytes).ok());
   if last.kind == "file" {
     let name = root.file_name()?.to_string_lossy().into_owned();
     return Some(Contents { note: read(root).map(|text| Note { path: name, text }), ..Default::default() });
@@ -77,7 +73,8 @@ fn contents(last: &Last, allowed: &dyn Fn(&Path) -> bool) -> Option<Contents> {
   let listing = scan(root, allowed).ok();
   let listed = |n: &&String| listing.as_ref().is_some_and(|l| l.files.contains(n));
   let note = last.notes.iter().find(listed).and_then(|n| Some(Note { text: read(&root.join(n))?, path: n.clone() }));
-  Some(Contents { settings: read(&root.join(".carbon/typst.json")), listing, note })
+  let settings = read(&root.join(".carbon/typst.json")).map(|s| s.trim_start_matches('\u{feff}').to_owned());
+  Some(Contents { settings, listing, note })
 }
 
 #[cfg(test)]
@@ -100,7 +97,11 @@ mod tests {
     assert_eq!(c.note, Some(Note { path: "a.typ".into(), text: "= A".into() }));
     assert_eq!(c.settings.as_deref(), Some("{}"));
     assert_eq!(c.listing.unwrap().files.len(), 2);
-    assert_eq!(contents(&last("folder", &root, &["bom.typ"]), &|_| true).unwrap().note.unwrap().text, "= B");
+    assert_eq!(contents(&last("folder", &root, &["bom.typ"]), &|_| true).unwrap().note.unwrap().text, "\u{feff}= B");
+    // Read with replacement characters, it would be saved with them.
+    fs::write(root.join("latin1.typ"), b"= Caf\xe9").unwrap();
+    assert_eq!(contents(&last("folder", &root, &["latin1.typ"]), &|_| true).unwrap().note, None);
+    fs::remove_file(root.join("latin1.typ")).unwrap();
     // Only listed notes are read.
     for n in ["secret.txt", "../x.typ"] {
       assert_eq!(contents(&last("folder", &root, &[n]), &|_| true).unwrap().note, None, "{n}");

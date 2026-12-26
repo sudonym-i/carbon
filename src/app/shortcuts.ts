@@ -44,6 +44,9 @@ const actionIcons: Record<string, string> = {
   'insert-image': icons.image,
 };
 
+/** Control with a letter edits text on macOS: end of line, delete to its end… */
+const isMac = /Mac/.test(navigator.platform);
+
 export function initShortcuts() {
   document.querySelectorAll<HTMLElement>('[data-action]').forEach((btn) => {
     const a = btn.dataset.action!;
@@ -61,7 +64,7 @@ export function initShortcuts() {
   window.addEventListener(
     'keydown',
     (e) => {
-      const mod = e.metaKey || e.ctrlKey;
+      const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey || e.metaKey;
       if (!mod || e.altKey) return;
       const k = e.key.toLowerCase();
       // Text size: one zoom for the editor and the page preview.
@@ -69,7 +72,10 @@ export function initShortcuts() {
       if (k === '=' || k === '+' || e.code === 'Equal' || e.code === 'NumpadAdd') zoomIn();
       else if (k === '-' || k === '_' || e.code === 'Minus' || e.code === 'NumpadSubtract') zoomOut();
       else if ((k === '0' || e.code === 'Digit0' || e.code === 'Numpad0') && !e.shiftKey) resetZoom();
-      else if (k === 'o' && e.shiftKey) openFolder();
+      else if (document.querySelector('dialog[open]')) {
+        // Nothing changes behind a dialog, and the browser's own shortcuts stay out of it too.
+        if (!'opensk,'.includes(k)) return;
+      } else if (k === 'o' && e.shiftKey) openFolder();
       else if (!vault.get()) {
         // Start screen: only opening things and the palette make sense.
         if (k === 'o') openFile();

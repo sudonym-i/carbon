@@ -15,7 +15,8 @@ use std::time::{Duration, Instant};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use tauri::ipc::Channel;
 use tauri::{Manager, Resource, ResourceId, Webview};
-use tauri_plugin_fs::FsExt;
+
+use crate::access;
 
 struct Watching(#[allow(dead_code)] RecommendedWatcher);
 impl Resource for Watching {}
@@ -23,11 +24,9 @@ impl Resource for Watching {}
 /// Report changes at `path` (and below it, when `recursive`) once they pause
 /// for `delay_ms`. Ends when the returned resource is closed.
 #[tauri::command(async)]
-pub fn watch_path(webview: Webview, path: String, recursive: bool, delay_ms: u64, on_change: Channel<Vec<Event>>) -> Result<ResourceId, String> {
+pub fn watch_path<R: tauri::Runtime>(webview: Webview<R>, path: String, recursive: bool, delay_ms: u64, on_change: Channel<Vec<Event>>) -> Result<ResourceId, String> {
   let path = Path::new(&path);
-  if !webview.fs_scope().is_allowed(path) {
-    return Err(format!("Carbon has no access to {}", path.display()));
-  }
+  access::check(&webview, path)?;
   let watching = start(path, recursive, Duration::from_millis(delay_ms), move |events| {
     let _ = on_change.send(events);
   })
@@ -37,16 +36,35 @@ pub fn watch_path(webview: Webview, path: String, recursive: bool, delay_ms: u64
 
 fn start(path: &Path, recursive: bool, delay: Duration, send: impl Fn(Vec<Event>) + Send + 'static) -> notify::Result<RecommendedWatcher> {
   let root = path.to_path_buf();
+  let real = path.canonicalize().ok().filter(|real| *real != root);
   let (tx, rx) = channel();
   // Filtered before it wakes the thread below: an install into `.venv` is tens of thousands of events.
   let mut watcher = notify::recommended_watcher(move |result: notify::Result<Event>| match result {
-    Ok(event) if matters(&root, &event) => drop(tx.send(event)),
-    Ok(_) => {}
+    Ok(mut event) => {
+      if let Some(real) = &real {
+        as_opened(&mut event, real, &root);
+      }
+      if matters(&root, &event) {
+        let _ = tx.send(event);
+      }
+    }
     Err(e) => log::error!("file watcher error: {e}"),
   })?;
   watcher.watch(path, if recursive { RecursiveMode::Recursive } else { RecursiveMode::NonRecursive })?;
   std::thread::spawn(move || collect(&rx, delay, send));
   Ok(watcher)
+}
+
+/// The system reports real paths. The frontend only knows the one the user
+/// opened, which can lead through a link (`~/Notes` → a synced folder), or be
+/// written in another case.
+fn as_opened(event: &mut Event, real: &Path, root: &Path) {
+  for path in &mut event.paths {
+    if let Ok(rel) = path.strip_prefix(real) {
+      // Joining an empty path would add a separator.
+      *path = if rel.as_os_str().is_empty() { root.to_path_buf() } else { root.join(rel) };
+    }
+  }
 }
 
 /// Send the events of `rx` in groups, each different one once: when none came
@@ -97,8 +115,7 @@ mod tests {
     let root = std::env::temp_dir().join(format!("carbon-watch-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("sub")).unwrap();
-    // The system reports real paths, and the temp folder can be behind a symlink.
-    let root = root.canonicalize().unwrap();
+    // Not made canonical: the temp folder is behind a symlink on macOS.
     let (tx, rx) = mpsc::channel();
     let watcher = start(&root, true, Duration::from_millis(50), move |events| {
       let _ = tx.send(events);
@@ -125,6 +142,36 @@ mod tests {
     drop(watcher);
     fs::remove_dir_all(&root).unwrap();
   }
+
+  #[cfg(unix)]
+  #[test]
+  fn reports_a_linked_folder_and_file_under_the_paths_that_were_opened() {
+    let dir = std::env::temp_dir().join(format!("carbon-watch-link-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("real")).unwrap();
+    fs::write(dir.join("real/a.typ"), "one").unwrap();
+    std::os::unix::fs::symlink(dir.join("real"), dir.join("folder")).unwrap();
+    std::os::unix::fs::symlink(dir.join("real/a.typ"), dir.join("file.typ")).unwrap();
+    for (opened, recursive, reported) in [("folder", true, "folder/a.typ"), ("file.typ", false, "file.typ")] {
+      let (tx, rx) = mpsc::channel();
+      let watcher = start(&dir.join(opened), recursive, Duration::from_millis(50), move |events| {
+        let _ = tx.send(events);
+      })
+      .unwrap();
+      std::thread::sleep(Duration::from_millis(200));
+      while rx.try_recv().is_ok() {}
+      fs::write(dir.join("real/a.typ"), opened).unwrap();
+      let mut seen = Vec::new();
+      let end = Instant::now() + Duration::from_secs(10);
+      while Instant::now() < end && !seen.contains(&dir.join(reported)) {
+        seen.extend(rx.recv_timeout(Duration::from_millis(200)).into_iter().flatten().flat_map(|e| e.paths));
+      }
+      assert!(seen.contains(&dir.join(reported)), "{opened}: {seen:?}");
+      drop(watcher);
+    }
+    fs::remove_dir_all(&dir).unwrap();
+  }
+
   fn event(path: &str) -> Event {
     Event::new(EventKind::Any).add_path(path.into())
   }

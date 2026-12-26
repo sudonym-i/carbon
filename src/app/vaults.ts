@@ -8,6 +8,7 @@ import { icons } from '../icons';
 import { baseName, FileVault, FolderVault, fromRef, Vault, VaultRef, vaultRef } from '../vault';
 import { lastShown, loadVault, openNote, saveBeforeQuit, type Preread } from './notes';
 import type { Item } from './palette';
+import { saveSettings } from './settings';
 import { current, signal, store, vault } from './state';
 import { toast } from './ui';
 
@@ -33,7 +34,7 @@ export function forgetRecent(ref: VaultRef) {
 
 async function use(v: Vault, ready?: Preread) {
   try {
-    await loadVault(v, ready);
+    if (!(await loadVault(v, ready))) return false;
   } catch (e) {
     toast(String((e as Error).message ?? e), { kind: 'error', title: `Could not open “${v.name}”` });
     return false;
@@ -104,8 +105,12 @@ export function folderCommands(): Item[] {
 }
 
 export async function closeVault() {
+  try {
+    await loadVault(null);
+  } catch (e) {
+    return toast(String((e as Error).message ?? e), { kind: 'error', title: 'Could not close the folder' });
+  }
   store.set('last-vault', '');
-  await loadVault(null);
 }
 
 export async function revealInFinder() {
@@ -137,7 +142,10 @@ function lastVault(): Vault | null {
 /** Launch: OS-provided paths first, else the last folder, else the start screen. */
 export async function initVaults() {
   // Carbon waits for this before it quits (src-tauri/src/quit.rs).
-  void listen('save-before-quit', async () => invoke('finish_quit', { quit: await saveBeforeQuit() }));
+  void listen('save-before-quit', async () => {
+    await saveSettings();
+    await invoke('finish_quit', { quit: await saveBeforeQuit() });
+  });
   const listening = listen('open-paths', () => drainOpened());
   await openAtLaunch();
   // Anything handed over before Carbon was listening.

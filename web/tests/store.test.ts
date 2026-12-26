@@ -33,6 +33,18 @@ describe('store', () => {
     expect(await text('/mv/new/a/b/two.typ')).toBe('2');
   });
 
+  it('replaces nothing by renaming, or by making a new note', async () => {
+    await store.write('/taken/a.typ', bytes('a'));
+    await store.write('/taken/b.typ', bytes('b'));
+    await store.mkdir('/taken/empty');
+    await expect(store.rename('/taken/a.typ', '/taken/b.typ')).rejects.toThrow('already at /taken/b.typ');
+    await expect(store.rename('/taken/a.typ', '/taken/empty')).rejects.toThrow('already at /taken/empty');
+    await expect(store.write('/taken/b.typ', bytes('new'), true)).rejects.toThrow('already at /taken/b.typ');
+    expect([await text('/taken/a.typ'), await text('/taken/b.typ')]).toEqual(['a', 'b']);
+    await store.write('/taken/deep/c.typ', bytes('c'), true);
+    expect(await text('/taken/deep/c.typ')).toBe('c');
+  });
+
   it('removes a folder with everything in it, and nothing else', async () => {
     await store.write('/rm/a/b/two.typ', bytes('2'));
     await store.write('/rm/ab.typ', bytes('3'));

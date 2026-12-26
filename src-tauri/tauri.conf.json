@@ -74,6 +74,20 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "macOS": {
+      "minimumSystemVersion": "13.3",
+      "signingIdentity": "-"
+    },
+    "linux": {
+      "deb": {
+        "desktopTemplate": "linux/carbon.desktop",
+        "files": { "/usr/share/mime/packages/carbon.xml": "linux/mime.xml" }
+      },
+      "rpm": {
+        "desktopTemplate": "linux/carbon.desktop",
+        "files": { "/usr/share/mime/packages/carbon.xml": "linux/mime.xml" }
+      }
+    },
     "fileAssociations": [
       {
         "ext": [
@@ -82,7 +96,7 @@
         "name": "Typst document",
         "description": "Typst source file",
         "role": "Editor",
-        "mimeType": "text/x-typst"
+        "mimeType": "text/vnd.typst"
       }
     ]
   }

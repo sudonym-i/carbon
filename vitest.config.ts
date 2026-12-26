@@ -28,11 +28,17 @@ export default mergeConfig(
         include: ['src/**/*.ts'],
         exclude: ['src/typst/ref/**', 'src/icons.ts'],
         reporter: ['text-summary', 'html', 'json-summary'],
+        // What notes can be lost in, and what must not lose ground.
         thresholds: {
-          'src/typst/parse.ts': { lines: 80 },
-          'src/python/cells.ts': { lines: 80 },
-          'src/typst/settings.ts': { lines: 80 },
-          'src/vault.ts': { lines: 80 },
+          lines: 75,
+          'src/app/notes.ts': { lines: 93, branches: 75 },
+          'src/app/settings.ts': { lines: 93 },
+          'src/app/state.ts': { lines: 93 },
+          'src/vault.ts': { lines: 88 },
+          'src/typst/parse.ts': { lines: 95 },
+          'src/typst/settings.ts': { lines: 95 },
+          'src/python/cells.ts': { lines: 92 },
+          'src/python/run.ts': { lines: 88 },
         },
       },
       projects: [

@@ -12,7 +12,8 @@ import { toast } from './ui';
 /** Packaging tools every environment has; not worth listing. */
 const TOOLING = new Set(['pip', 'setuptools', 'wheel']);
 
-let busy = false;
+/** pip at work. It goes on when the dialog is closed. */
+let running: Promise<void> | null = null;
 
 export function pythonPane(): HTMLElement[] {
   const v = requireVault();
@@ -40,13 +41,18 @@ export function pythonPane(): HTMLElement[] {
   const listTitle = h('h4', { class: 'set-card-title' }, 'Installed');
 
   let info: PythonInfo | null = null;
+  let checks = 0;
 
   async function refresh() {
+    const check = ++checks;
     status.className = 'set-python-result';
     status.replaceChildren(h('span', { class: 'set-checking' }, 'Checking…'));
     try {
-      info = await pythonCheck(interp.value, root);
+      const found = await pythonCheck(interp.value, root);
+      if (check !== checks) return; // about a path changed since
+      info = found;
     } catch (e) {
+      if (check !== checks) return;
       info = null;
       status.className = 'set-python-result bad';
       status.replaceChildren(icon(icons.alert), h('span', {}, String(e)));
@@ -103,25 +109,39 @@ export function pythonPane(): HTMLElement[] {
           )
         : [h('p', { class: 'set-empty' }, 'No packages installed yet.')]),
     );
+    if (running) setBusy(true);
     listTitle.replaceChildren('Installed', pkgs.length ? h('span', { class: 'set-card-count' }, String(pkgs.length)) : '');
   }
 
   function setBusy(b: boolean) {
-    busy = b;
     for (const el of [installBtn, reqBtn, pkgInput, interp]) el.disabled = b;
     list.querySelectorAll('button').forEach((x) => (x.disabled = b));
   }
 
-  async function run(args: string[], uninstall = false) {
-    if (busy || !args.length) return;
-    const wasShared = info?.shared ?? false;
+  /** Show what pip says until it is done. */
+  async function follow(work: () => Promise<void>) {
     setBusy(true);
     log.hidden = false;
     log.textContent = '';
-    const stop = await onPipOutput((line) => {
-      log.textContent += line + '\n';
-      log.scrollTop = log.scrollHeight;
-    });
+    try {
+      const stop = await onPipOutput((line) => {
+        log.textContent += line + '\n';
+        log.scrollTop = log.scrollHeight;
+      });
+      await work();
+      stop();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function run(args: string[], uninstall = false) {
+    if (running || !args.length) return;
+    running = follow(() => pip(args, uninstall)).finally(() => (running = null));
+  }
+
+  async function pip(args: string[], uninstall: boolean) {
+    const wasShared = info?.shared ?? false;
     try {
       await pipRun(interp.value, root, args, uninstall);
       if (!uninstall) pkgInput.value = '';
@@ -131,9 +151,6 @@ export function pythonPane(): HTMLElement[] {
       toast(what + (uninstall ? '' : note), { kind: 'success', title: uninstall ? 'Package removed' : 'Packages installed' });
     } catch (e) {
       toast(String(e), { kind: 'error', title: uninstall ? 'Could not uninstall' : 'Could not install' });
-    } finally {
-      stop();
-      setBusy(false);
     }
   }
 
@@ -154,6 +171,8 @@ export function pythonPane(): HTMLElement[] {
     timer = window.setTimeout(refresh, 400);
   });
   refresh();
+  const work = running;
+  if (work) void follow(() => work).then(refresh);
 
   return [
     h(
