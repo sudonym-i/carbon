@@ -8,8 +8,9 @@
 import { gzipSync } from 'node:zlib';
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, existsSync } from 'node:fs';
 import { join, extname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const dist = new URL('../dist/', import.meta.url).pathname;
+const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 if (!existsSync(dist)) {
   console.error('dist/ not found: run `pnpm build` first');
   process.exit(1);
@@ -41,7 +42,7 @@ for (const [k, [raw, gz]] of Object.entries(totals)) {
   out[`${k} raw`] = metric(raw);
   out[`${k} gzip`] = metric(gz);
 }
-const dir = new URL('../perf/results/', import.meta.url).pathname;
+const dir = fileURLToPath(new URL('../perf/results/', import.meta.url));
 mkdirSync(dir, { recursive: true });
 writeFileSync(join(dir, 'bundle.json'), JSON.stringify(out, null, 2) + '\n');
 console.table(Object.fromEntries(Object.entries(out).map(([k, v]) => [k, `${v.median} KB`])));

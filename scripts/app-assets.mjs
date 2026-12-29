@@ -10,9 +10,10 @@
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, constants as z } from 'node:zlib';
 
-const root = new URL('../', import.meta.url).pathname;
+const root = fileURLToPath(new URL('../', import.meta.url));
 const isCompiler = (f) => /typst_ts_web_compiler_bg[^/]*\.wasm$/.test(f);
 
 const assets = join(root, 'dist/assets');

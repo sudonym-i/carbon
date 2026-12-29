@@ -15,6 +15,9 @@ export default defineConfig({
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
     { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+    { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
+    { name: 'iphone', use: { ...devices['iPhone 15'] } },
+    { name: 'android', use: { ...devices['Pixel 7'] } },
   ],
   webServer: {
     command: 'pnpm exec vite build -c web/vite.config.ts --mode test && pnpm exec vite preview -c web/vite.config.ts',

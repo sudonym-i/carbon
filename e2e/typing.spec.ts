@@ -79,3 +79,19 @@ test('spellcheck: covers prose, not code or math, and can be turned off', async 
   await toggle();
   await expect(content).toHaveAttribute('spellcheck', 'true');
 });
+
+test('macOS: Control with a letter moves the cursor, as in every text field', async ({ carbon, page }) => {
+  test.skip(process.platform !== 'darwin', 'the page takes itself to be on the Mac only there');
+  await carbon.boot({ files: { '/n/a.typ': 'one two\n\nthree' }, folder: '/n' });
+  await page.locator('.cm-line').first().click({ position: { x: 2, y: 5 } });
+  await page.keyboard.press('Control+e');
+  await page.keyboard.type('!');
+  await expect.poll(() => carbon.editorText()).toBe('one two!\n\nthree');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+k');
+  await expect.poll(() => carbon.editorText()).toBe('\n\nthree');
+  await expect(page.locator('.paper')).toHaveCount(0);
+  await expect(page.getByRole('complementary', { name: 'Typst lookup' })).toBeHidden();
+  await carbon.press('Mod+e');
+  await expect(page.locator('.paper').first()).toBeVisible();
+});

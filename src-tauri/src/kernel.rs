@@ -47,6 +47,11 @@ impl Drop for Kernel {
   fn drop(&mut self) {
     #[cfg(unix)]
     self.signal(libc::SIGKILL);
+    // Windows has no process groups to stop, but knows who started whom.
+    #[cfg(windows)]
+    if !self.collected {
+      let _ = quiet("taskkill").args(["/F", "/T", "/PID", &self.child.id().to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    }
     let _ = self.child.kill();
     let _ = self.child.wait();
     fail_all(&self.pending, "The kernel was stopped.");
@@ -68,6 +73,37 @@ fn fail_all(pending: &Pending, msg: &str) {
   for (id, tx) in pending.lock().unwrap().drain() {
     let _ = tx.try_send(json!({ "type": "done", "id": id, "ok": false, "count": 0, "outputs": [{ "kind": "error", "text": format!("{msg}\n") }] }));
   }
+}
+
+/// A command for `program`. On Windows, one that does not open a console window:
+/// Carbon has none its programs could share. In an AppImage, one that does not
+/// see the environment made for Carbon itself, in which Python cannot start.
+fn quiet(program: impl AsRef<std::ffi::OsStr>) -> Command {
+  #[allow(unused_mut)]
+  let mut cmd = Command::new(program);
+  #[cfg(windows)]
+  {
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, CREATE_NO_WINDOW);
+  }
+  #[cfg(target_os = "linux")]
+  if let Some(image) = std::env::var_os("APPDIR").and_then(|d| d.into_string().ok()).filter(|d| !d.is_empty()) {
+    for (name, value) in std::env::vars_os() {
+      let Some(value) = value.to_str().filter(|v| v.contains(&image)) else { continue };
+      match outside(value, &image) {
+        Some(rest) => cmd.env(name, rest),
+        None => cmd.env_remove(name),
+      };
+    }
+  }
+  cmd
+}
+
+/// What is left of a list of paths without those in the AppImage mounted at `image`.
+#[cfg(target_os = "linux")]
+fn outside(paths: &str, image: &str) -> Option<String> {
+  let rest: Vec<_> = paths.split(':').filter(|p| !p.is_empty() && !Path::new(p).starts_with(image)).collect();
+  (!rest.is_empty()).then(|| rest.join(":"))
 }
 
 // ---------------------------------------------------------------- finding Python
@@ -94,14 +130,21 @@ fn venv_python(dir: &Path) -> Option<PathBuf> {
   None
 }
 
+/// Whether there is a program at `p`. Python from the Microsoft Store is a link
+/// only the system can follow, so on Windows being there is enough.
+fn is_program(p: &Path) -> bool {
+  p.is_file() || (cfg!(windows) && p.symlink_metadata().is_ok_and(|m| !m.is_dir()))
+}
+
 /// Where to look for a base Python. Apps started from Finder get a minimal
 /// PATH (`/usr/bin:/bin:…`), whose `/usr/bin/python3` is Apple's old one, so
 /// the usual install locations come before the system folders.
+#[cfg(not(windows))]
 fn search_dirs() -> Vec<PathBuf> {
   let system = |d: &Path| d == Path::new("/usr/bin") || d == Path::new("/bin");
   let path: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
   let mut dirs: Vec<PathBuf> = path.iter().filter(|d| !system(d)).cloned().collect();
-  if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+  if let Some(home) = std::env::home_dir() {
     for d in [".pyenv/shims", "miniconda3/bin", "anaconda3/bin", "miniforge3/bin", ".local/bin"] {
       dirs.push(home.join(d));
     }
@@ -112,17 +155,50 @@ fn search_dirs() -> Vec<PathBuf> {
   dirs
 }
 
+/// Where to look for a base Python. Its installer leaves the PATH alone unless
+/// told otherwise. Windows itself puts a `python.exe` in `WindowsApps` that only
+/// opens the Store when Python is not installed from there, so that comes last.
+#[cfg(windows)]
+fn search_dirs() -> Vec<PathBuf> {
+  let path: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+  let (store, mut dirs): (Vec<_>, Vec<_>) = path.into_iter().partition(|d| d.ends_with("WindowsApps"));
+  let installed = |all: PathBuf| {
+    let version = |d: &PathBuf| d.file_name().and_then(|n| n.to_str()?.strip_prefix("Python3")?.split('-').next()?.parse::<u32>().ok());
+    let mut found: Vec<_> = std::fs::read_dir(all).into_iter().flatten().flatten().map(|e| e.path()).filter(|d| version(d).is_some()).collect();
+    found.sort_by_key(|d| std::cmp::Reverse(version(d)));
+    found
+  };
+  if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+    dirs.extend(installed(Path::new(&local).join("Programs").join("Python")));
+  }
+  if let Some(all) = std::env::var_os("ProgramFiles") {
+    dirs.extend(installed(all.into()));
+  }
+  if let Some(home) = std::env::home_dir() {
+    dirs.extend(["miniconda3", "anaconda3", "miniforge3"].map(|d| home.join(d)));
+  }
+  dirs.extend(store);
+  dirs
+}
+
 /// The first Python 3 found on the machine (used to create virtualenvs).
 fn base_python() -> Result<PathBuf, String> {
   for d in search_dirs() {
     for n in NAMES {
       let c = d.join(n);
-      if c.is_file() {
+      if is_program(&c) {
         return Ok(c);
       }
     }
   }
-  Err("Python was not found. Install Python 3 (for example with Homebrew: brew install python), or set the interpreter in Settings → Python.".into())
+  let how = if cfg!(target_os = "macos") {
+    " (for example with Homebrew: brew install python)"
+  } else if cfg!(windows) {
+    " (from python.org or the Microsoft Store)"
+  } else {
+    ""
+  };
+  Err(format!("Python was not found. Install Python 3{how}, or set the interpreter in Settings → Python."))
 }
 
 /// The folder's shared virtualenv: `<root>/.venv`.
@@ -140,18 +216,23 @@ fn resolve_python(configured: &str, root: &Path) -> Result<PathBuf, String> {
       if p.is_dir() {
         return venv_python(&p).or_else(|| in_venv(&p)).ok_or_else(|| format!("No Python found in {}", p.display()));
       }
-      return if p.is_file() { Ok(p) } else { Err(format!("{} does not exist", p.display())) };
+      return if is_program(&p) { Ok(p) } else { Err(format!("{} does not exist", p.display())) };
     }
-    return search_dirs().into_iter().map(|d| d.join(&p)).find(|c| c.is_file()).ok_or_else(|| format!("Could not find “{configured}”"));
+    return search_dirs().into_iter().map(|d| d.join(&p)).find(|c| is_program(c)).ok_or_else(|| format!("Could not find “{configured}”"));
   }
   in_venv(&root_venv(root)).map_or_else(base_python, Ok)
 }
 
-/// `<venv>/bin/python`, if `venv` is a virtualenv folder.
+/// `<venv>/bin/python`, if `venv` is a virtualenv folder. A conda env on Windows
+/// has its Python at the top.
 fn in_venv(venv: &Path) -> Option<PathBuf> {
   let mut p = venv.to_path_buf();
   for part in VENV_BIN {
     p.push(part);
+  }
+  let conda = venv.join("python.exe");
+  if cfg!(windows) && !p.is_file() && conda.is_file() {
+    return Some(conda);
   }
   p.is_file().then_some(p)
 }
@@ -159,13 +240,18 @@ fn in_venv(venv: &Path) -> Option<PathBuf> {
 /// The environment folder an interpreter belongs to, if it is a virtualenv or
 /// a conda env (somewhere pip can install into).
 fn env_of(python: &Path) -> Option<PathBuf> {
-  let env = python.parent()?.parent()?;
+  let dir = python.parent()?;
+  if cfg!(windows) && dir.join("conda-meta").is_dir() {
+    return Some(dir.to_path_buf());
+  }
+  let env = dir.parent()?;
   (env.join("pyvenv.cfg").is_file() || env.join("conda-meta").is_dir()).then(|| env.to_path_buf())
 }
 
 fn shellexpand_home(p: &str) -> String {
-  match (p.strip_prefix("~/"), std::env::var("HOME")) {
-    (Some(rest), Ok(home)) => format!("{home}/{rest}"),
+  let rest = p.strip_prefix("~/").or_else(|| p.strip_prefix("~\\").filter(|_| cfg!(windows)));
+  match (rest, std::env::home_dir()) {
+    (Some(rest), Some(home)) => home.join(rest).to_string_lossy().into_owned(),
     _ => p.to_string(),
   }
 }
@@ -271,7 +357,7 @@ pub async fn python_check(python: String, root: String) -> Result<PythonInfo, St
 
 fn check(python: &str, root: &Path) -> Result<PythonInfo, String> {
   let path = resolve_python(python, root)?;
-  let out = Command::new(&path)
+  let out = quiet(&path)
     .args(["-c", "import sys, importlib.util as u; print(sys.version.split()[0]); print(bool(u.find_spec('matplotlib')))"])
     .output()
     .map_err(|e| format!("Could not run {}: {e}", path.display()))?;
@@ -364,7 +450,7 @@ fn install_target(log: Log, python: &str, root: &Path) -> Result<PathBuf, String
   if let Some(p) = in_venv(&venv) {
     return Ok(p);
   }
-  let mut cmd = Command::new(base_python()?);
+  let mut cmd = quiet(base_python()?);
   cmd.args(["-m", "venv"]).arg(&venv).current_dir(root);
   run_logged(log, cmd)?;
   in_venv(&venv).ok_or_else(|| "The virtualenv was created but has no Python in it.".into())
@@ -382,7 +468,7 @@ fn pip(log: Log, python: &str, root: &Path, args: &[String], uninstall: bool) ->
     return Err("Nothing to install.".into());
   }
   let py = install_target(log, python, root)?;
-  let mut cmd = Command::new(py);
+  let mut cmd = quiet(py);
   cmd.args(["-m", "pip", if uninstall { "uninstall" } else { "install" }]);
   if uninstall {
     cmd.arg("-y");
@@ -405,7 +491,7 @@ pub async fn pip_list(python: String, root: String) -> Result<Vec<Package>, Stri
 
 fn list_packages(python: &str, root: &Path) -> Result<Vec<Package>, String> {
   let py = resolve_python(python, root)?;
-  let out = Command::new(&py)
+  let out = quiet(&py)
     .args(["-m", "pip", "list", "--format=json", "--disable-pip-version-check"])
     .output()
     .map_err(|e| e.to_string())?;
@@ -427,7 +513,7 @@ pub async fn kernel_start(app: tauri::AppHandle, id: String, python: String, cwd
 /// Python running the kernel script, in a process group of its own, so that
 /// what its cells start (a server, a shell command) stops with it.
 fn command(python: &Path, script: &Path, cwd: &Path) -> Command {
-  let mut cmd = Command::new(python);
+  let mut cmd = quiet(python);
   cmd
     .arg("-u")
     .arg(script)
@@ -614,6 +700,16 @@ mod tests {
     std::fs::remove_dir_all(&dir).unwrap();
   }
 
+  #[cfg(target_os = "linux")]
+  #[test]
+  fn leaves_out_what_is_in_the_appimage() {
+    let image = "/tmp/.mount_CarbonX";
+    assert_eq!(outside("/tmp/.mount_CarbonX/usr/", image), None);
+    assert_eq!(outside("/tmp/.mount_CarbonX/usr/lib/:/tmp/.mount_CarbonX/lib/:", image), None);
+    assert_eq!(outside("/tmp/.mount_CarbonX/usr/bin/:/usr/local/bin:/usr/bin", image).as_deref(), Some("/usr/local/bin:/usr/bin"));
+    assert_eq!(outside("/tmp/.mount_CarbonXY/bin", image).as_deref(), Some("/tmp/.mount_CarbonXY/bin"));
+  }
+
   #[test]
   fn env_of_recognises_virtualenvs_and_conda() {
     let dir = temp("env-of");
@@ -629,6 +725,19 @@ mod tests {
     std::fs::create_dir_all(plain.join("bin")).unwrap();
     assert_eq!(env_of(&plain.join("bin").join("python3")), None);
     std::fs::remove_dir_all(&dir).unwrap();
+  }
+
+  /// A conda env has its Python at the top there, not in `Scripts`.
+  #[cfg(windows)]
+  #[test]
+  fn finds_python_in_a_conda_env_on_windows() {
+    let env = temp("conda");
+    let python = env.join("python.exe");
+    std::fs::write(&python, "").unwrap();
+    std::fs::create_dir(env.join("conda-meta")).unwrap();
+    assert_eq!(resolve_python(env.to_str().unwrap(), Path::new("C:\\nowhere")).unwrap(), python);
+    assert_eq!(env_of(&python), Some(env.clone()));
+    std::fs::remove_dir_all(&env).unwrap();
   }
 
   #[test]
@@ -660,8 +769,8 @@ mod tests {
 
   #[test]
   fn shellexpand_home_only_expands_a_leading_tilde() {
-    let home = std::env::var("HOME").unwrap();
-    assert_eq!(shellexpand_home("~/x/python"), format!("{home}/x/python"));
+    let home = std::env::home_dir().unwrap();
+    assert_eq!(Path::new(&shellexpand_home("~/x/python")), home.join("x/python"));
     assert_eq!(shellexpand_home("/a/~/b"), "/a/~/b");
     assert_eq!(shellexpand_home("~user/x"), "~user/x");
   }
@@ -792,6 +901,11 @@ mod tests {
   }
 
   /// Whether a process is there and not just waiting to be collected.
+  #[cfg(windows)]
+  fn is_running(pid: &str) -> bool {
+    let out = quiet("tasklist").args(["/NH", "/FI", &format!("PID eq {pid}")]).output().unwrap();
+    String::from_utf8_lossy(&out.stdout).split_whitespace().any(|w| w == pid)
+  }
   #[cfg(unix)]
   fn is_running(pid: &str) -> bool {
     let out = Command::new("ps").args(["-o", "stat=", "-p", pid]).output().unwrap();
@@ -800,7 +914,6 @@ mod tests {
   }
 
   /// A kernel with the real script and Python, and its next message.
-  #[cfg(unix)]
   fn real_kernel(dir: &Path) -> (Kernel, impl FnMut() -> Value) {
     let script = dir.join("kernel.py");
     std::fs::write(&script, SCRIPT).unwrap();
@@ -814,7 +927,6 @@ mod tests {
   }
 
   /// Runs `code`, which prints the pid of a process it started, and returns that.
-  #[cfg(unix)]
   fn pid_printed_by(k: &mut Kernel, next: &mut impl FnMut() -> Value, code: &str) -> String {
     writeln!(k.stdin, "{}", json!({ "id": "r", "code": code })).unwrap();
     loop {
@@ -828,12 +940,11 @@ mod tests {
     }
   }
 
-  #[cfg(unix)]
   #[test]
   fn what_a_cell_started_stops_with_its_kernel() {
     let dir = temp("group");
     let (mut k, mut next) = real_kernel(&dir);
-    let pid = pid_printed_by(&mut k, &mut next, "import subprocess; print(subprocess.Popen(['sleep', '300']).pid)");
+    let pid = pid_printed_by(&mut k, &mut next, "import subprocess, sys; print(subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)']).pid)");
     drop(k);
     let end = Instant::now() + Duration::from_secs(5);
     while is_running(&pid) && Instant::now() < end {

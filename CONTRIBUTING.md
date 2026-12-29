@@ -72,7 +72,7 @@ behavior around the cursor is easy to break in ways a type check won't catch.
 | `pnpm test:local` | What the pre-commit hook runs, whatever is staged | All of the below |
 | `pnpm test:typst` | The real Typst compiler: snippets, page preview, PDF export, showcase under every template | — |
 | `pnpm test:e2e` | The web UI in Chromium and WebKit, driven by Playwright (`e2e/`) | `pnpm exec playwright install chromium webkit` |
-| `pnpm test:web` | The web version (`web/`): its file store, and a build of it in Chromium and WebKit (`pnpm test:web:e2e` for the browser part alone) | Playwright Chromium and WebKit |
+| `pnpm test:web` | The web version (`web/`): its file store, and a build of it in Chromium, WebKit and Firefox, on a desktop and on phones (`pnpm test:web:e2e` for the browser part alone) | `pnpm exec playwright install chromium webkit firefox` |
 | `pnpm test:rust` | The native side: saving, renaming, watching, access to files, kernels and what they start | — |
 | `pnpm test:rust:real` | Its tests that install a Python package and put a small folder in your trash | Python 3, network |
 | `pnpm test:py` | The Python kernel's JSON-lines protocol | Python 3 (matplotlib optional) |
@@ -81,8 +81,10 @@ behavior around the cursor is easy to break in ways a type check won't catch.
 | `pnpm check:deps` | Known security problems in what Carbon is built with | Network, `cargo install cargo-audit` |
 | `pnpm perf` | Timings and sizes in `perf/results/`, checked against `perf/budgets.json` | Playwright Chromium and WebKit |
 | `pnpm perf:app` | Launch times, size and memory of the real release app (macOS), built as a separate "Carbon Perf" | Rust |
+| `node scripts/app-e2e.mjs <binary>` | The built app itself, with the real disk, watcher, trash and Python (Linux, Windows) | `tauri-driver`; see the script |
+| `node scripts/app-launch.mjs <dmg or app>` | That the built macOS app is signed properly, starts and renders | macOS |
 | `pnpm test:all` | Everything quick or slow that needs no real app, except perf | All of the above |
-| `pnpm test:release` | Everything above | All of the above |
+| `pnpm test:release` | Everything above, except `app-e2e.mjs` and `app-launch.mjs` | All of the above |
 
 ### Where tests run
 
@@ -103,6 +105,11 @@ out suites once, `CARBON_SKIP="perf e2e" git commit` (names: `slow typst web e2e
 perf rust py`), or `git commit --no-verify` for all of them. The hook tests the
 working tree, so unstaged changes count too. Actions > test > Run workflow runs
 everything on a CI runner, with perf only reported.
+
+The `build` workflow makes the installers for macOS, Windows and Linux, on
+Intel and ARM, and tests each on its own system, the built app included. It
+runs for pull requests that touch `src-tauri/`, for `v*` tags, and by hand
+(Actions > build > Run workflow); the installers are its artifacts.
 
 A new test goes in a `*.slow.test.ts` file when it takes more than a second or
 so, or when its result depends on timing (a fixed sleep against a debounce, a

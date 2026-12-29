@@ -9,8 +9,9 @@
  *   node scripts/perf-report.mjs --markdown      # GitHub step-summary table
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
-const root = new URL('../perf/', import.meta.url).pathname;
+const root = fileURLToPath(new URL('../perf/', import.meta.url));
 const args = new Set(process.argv.slice(2));
 const read = (f) => JSON.parse(readFileSync(f, 'utf8'));
 

@@ -35,9 +35,10 @@ fn real(path: &Path, links: u32) -> io::Result<PathBuf> {
 }
 
 /// Every command that takes a path, called the way the frontend does.
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
   use std::fs;
+  #[cfg(unix)]
   use std::os::unix::fs::symlink;
   use std::path::{Path, PathBuf};
 
@@ -74,11 +75,12 @@ mod tests {
     if let Some(path) = path {
       headers.insert("path", path.to_str().unwrap().parse().unwrap());
     }
-    let request = InvokeRequest { cmd: cmd.into(), callback: CallbackFn(0), error: CallbackFn(1), url: "tauri://localhost".parse().unwrap(), body, headers, invoke_key: INVOKE_KEY.into() };
+    let request = InvokeRequest { cmd: cmd.into(), callback: CallbackFn(0), error: CallbackFn(1), url: if cfg!(windows) { "http://tauri.localhost" } else { "tauri://localhost" }.parse().unwrap(), body, headers, invoke_key: INVOKE_KEY.into() };
     get_ipc_response(window, request).map(|b| b.deserialize().unwrap_or(Value::Null)).map_err(|e| e.to_string())
   }
 
   /// Every command, on one path. What it does with it, or why it does not.
+  #[cfg(unix)]
   fn all(w: &WebviewWindow<MockRuntime>, path: &Path, free: &Path) -> Vec<(&'static str, Result<Value, String>)> {
     let json = |v| InvokeBody::Json(v);
     vec![
@@ -102,6 +104,7 @@ mod tests {
     dir
   }
 
+  #[cfg(unix)] // making links takes special rights on Windows
   #[test]
   fn nothing_outside_the_opened_folder_is_reached() {
     let dir = temp("outside");
@@ -152,9 +155,11 @@ mod tests {
   fn what_is_in_the_opened_folder_can_be_used() {
     let dir = temp("inside");
     // Also through links: the one the user opened may be relative.
+    #[cfg(unix)]
     symlink("open", dir.join("relative")).unwrap();
+    #[cfg(unix)]
     symlink(dir.join("open"), dir.join("absolute")).unwrap();
-    for name in ["open", "relative", "absolute"] {
+    for name in if cfg!(unix) { &["open", "relative", "absolute"][..] } else { &["open"] } {
       let open = dir.join(name);
       let w = window(&open);
       let ok = |cmd: &str, body: InvokeBody, path: Option<&Path>| call(&w, cmd, body, path).unwrap_or_else(|e| panic!("{name}: {cmd}: {e}"));

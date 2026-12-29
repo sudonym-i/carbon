@@ -1,7 +1,8 @@
 /** The web version in a real browser: its own storage, file picker and downloads. */
-import { test as base, expect, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { test as base } from './fixtures';
 
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -26,6 +27,11 @@ async function open(page: Page) {
   await page.goto('/');
   await expect(page.locator('.cm-content')).toBeVisible();
   await expect(note(page, 'Welcome')).toBeVisible();
+}
+
+/** On a phone the notes are in a drawer. */
+async function showNotes(page: Page) {
+  if (page.viewportSize()!.width <= 720) await page.locator('.tabbar-sidebar-btn').click();
 }
 
 async function command(page: Page, name: string) {
@@ -80,6 +86,7 @@ test('leaves out what a browser cannot do', async ({ page }) => {
   await write(page, '```python\nprint(1)\n```\n\nend');
   await expect(page.locator('.cb-cell-bar')).toBeVisible();
   await expect(page.locator('.cb-cell-run')).toBeHidden();
+  await showNotes(page);
   await note(page, 'Untitled').click({ button: 'right' });
   await expect(page.getByText('Copy relative path')).toBeVisible();
   await expect(page.getByText(/Reveal in/)).toHaveCount(0);

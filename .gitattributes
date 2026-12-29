@@ -1,0 +1,2 @@
+# The same line endings everywhere: tests and the embedded Python kernel read these files as they are.
+* text=auto eol=lf

@@ -20,8 +20,9 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = new URL('../', import.meta.url).pathname;
+const root = fileURLToPath(new URL('../', import.meta.url));
 const bin = process.env.CARBON_BIN ?? join(root, 'src-tauri/target/release/bundle/macos/Carbon Perf.app/Contents/MacOS/carbon');
 const bundle = bin.replace(/\/Contents\/MacOS\/.*$/, '');
 const made = process.argv[2] ? null : mkdtempSync(join(tmpdir(), 'carbon-launch-'));
