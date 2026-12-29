@@ -136,6 +136,23 @@ test('page preview shows pages and switches templates', async ({ carbon, page })
   await expect(page.locator('.cm-content')).toBeVisible();
 });
 
+test('links in the page preview open in the browser, and script links nothing', async ({ carbon, page, context }) => {
+  const popups: string[] = [];
+  context.on('page', (p) => popups.push(p.url()));
+  const link = (url: string, name: string) => `#block(link("${url}")[#text(size: 30pt)[${name}]])\n\n`;
+  await carbon.boot({ files: { '/n/a.typ': link('https://example.com/a?b=c', 'Web') + link('javascript:document.title=1', 'Script') + 'end' }, folder: '/n' });
+  await page.locator('.cm-line').last().click();
+  // In the note itself a click is for editing.
+  await page.locator('.cb-block svg a').first().click();
+  await carbon.press('Mod+e');
+  const links = page.locator('.paper svg a');
+  await expect(links).toHaveCount(2);
+  for (const n of [0, 1]) await links.nth(n).locator('rect').click();
+  await expect.poll(() => carbon.fake((t) => t.opened.map((o: any) => o.args.url))).toEqual(['https://example.com/a?b=c']);
+  expect(popups).toEqual([]);
+  expect(await page.title()).not.toBe('1');
+});
+
 test('export writes a PDF to the chosen path', async ({ carbon, page }) => {
   await carbon.boot({ files: { '/n/Paper.typ': '= Paper\n\nBody.', '/out/.keep': '' }, folder: '/n' });
   await carbon.fake((t) => t.dialog.save.push('/out/Paper.pdf'));

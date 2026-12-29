@@ -3,16 +3,15 @@
 
 use std::path::{Path, PathBuf};
 
-use tauri_plugin_fs::FsExt;
+use crate::access;
 
 /// Move a note or folder to the trash. Only what the user already gave Carbon
 /// access to. Never deletes for good: where there is no trash (some network
 /// drives), this fails and the item stays.
 #[tauri::command(async)]
-pub fn trash_path(app: tauri::AppHandle, path: String) -> Result<(), String> {
+pub fn trash_path<R: tauri::Runtime>(app: tauri::AppHandle<R>, path: String) -> Result<(), String> {
   let path = PathBuf::from(path);
-  let scope = app.fs_scope();
-  check(&path, |p| scope.is_allowed(p))?;
+  check(&path, |p| access::allowed(&app, p))?;
   move_to_trash(&path).map_err(|e| format!("Could not move it to the trash: {e}"))
 }
 

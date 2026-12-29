@@ -17,6 +17,7 @@ import { $ } from './app/dom';
 import { initHeader, initStatusBar } from './app/header';
 import { initImages } from './app/images';
 import { milestone, milestonePainted, reportLaunch } from './app/launch';
+import { initLinks } from './app/links';
 import { initLookup, lookupOpen } from './app/lookup';
 import { initPalette } from './app/palette';
 import { initReading, refreshStyle } from './app/reading';
@@ -40,6 +41,7 @@ setView(view);
 
 initSpellcheck();
 initReading();
+initLinks();
 initTheme();
 initSidebar();
 initTabs();

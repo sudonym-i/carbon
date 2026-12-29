@@ -14,7 +14,9 @@ type Entry = Uint8Array | null;
 const parentOf = (path: string) => path.slice(0, path.lastIndexOf('/'));
 /** Everything inside a folder: `0` is the character after `/`. */
 const inside = (dir: string) => IDBKeyRange.bound(`${dir}/`, `${dir}0`, true, true);
+const taken = (path: string) => new Error(`Something is already at ${path}`);
 const missing = (path: string) => new Error(`No such file or folder: ${path}`);
+const full = () => new Error('This browser’s storage is full. Free some space on this device, or delete notes you no longer need.');
 
 let opened: Promise<IDBDatabase> | null = null;
 let db: IDBDatabase | null = null;
@@ -44,7 +46,7 @@ async function transact<T>(mode: IDBTransactionMode, work: (entries: IDBObjectSt
   return new Promise<T>((resolve, reject) => {
     let req: IDBRequest<T> | void;
     tx.oncomplete = () => resolve(req ? req.result : (undefined as T));
-    tx.onabort = () => reject(tx.error ?? new Error('The browser could not store this.'));
+    tx.onabort = () => reject(tx.error?.name === 'QuotaExceededError' ? full() : (tx.error ?? new Error('The browser could not store this.')));
     req = work(tx.objectStore(STORE));
   });
 }
@@ -152,12 +154,17 @@ export const isHidden = (rel: string) => rel.split('/').some((part) => part.star
 
 // ---------------------------------------------------------------- changing
 
-export async function write(path: string, bytes: Uint8Array): Promise<void> {
-  writing.set(path, bytes);
+/** With `isNew`, only if nothing is there. */
+export async function write(path: string, bytes: Uint8Array, isNew = false): Promise<void> {
+  // Not a new note: written at the next start instead, it could replace something.
+  if (!isNew) writing.set(path, bytes);
   try {
     await transact('readwrite', (s) => {
       addParents(s, path);
-      s.put(bytes, path);
+      if (isNew) s.add(bytes, path);
+      else s.put(bytes, path);
+    }).catch((e) => {
+      throw (e as DOMException)?.name === 'ConstraintError' ? taken(path) : e;
     });
     finished(path, bytes);
   } catch (e) {
@@ -182,20 +189,26 @@ export async function remove(path: string): Promise<void> {
   changed({ remove: { kind: 'any' } }, gone);
 }
 
-/** Rename or move a file, or a folder with everything in it. */
+/** Rename or move a file, or a folder with everything in it. Fails if something is at `to`. */
 export async function rename(from: string, to: string): Promise<void> {
   if (from === to) return;
   const moved = await within(from);
+  let isTaken = false;
   await transact('readwrite', (s) => {
-    addParents(s, to);
-    for (const path of moved) {
-      const req: IDBRequest<Entry> = s.get(path);
-      req.onsuccess = () => {
-        s.put(req.result, to + path.slice(from.length));
-        s.delete(path);
-      };
-    }
+    s.count(to).onsuccess = (e) => {
+      isTaken = (e.target as IDBRequest<number>).result > 0;
+      if (isTaken) return;
+      addParents(s, to);
+      for (const path of moved) {
+        const req: IDBRequest<Entry> = s.get(path);
+        req.onsuccess = () => {
+          s.put(req.result, to + path.slice(from.length));
+          s.delete(path);
+        };
+      }
+    };
   });
+  if (isTaken) throw taken(to);
   changed({ modify: { kind: 'rename', mode: 'any' } }, moved.flatMap((p) => [p, to + p.slice(from.length)]));
 }
 

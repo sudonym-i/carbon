@@ -41,6 +41,10 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[dev-dependencies]
+# A stand-in for the web view, to call commands the way the frontend does (src/access.rs).
+tauri = { version = "2.12.7", default-features = false, features = ["test"] }
+
 [profile.release]
 lto = "fat"
 codegen-units = 1

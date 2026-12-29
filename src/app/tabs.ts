@@ -7,7 +7,6 @@ import { activeTab, current, displayName, tabs, type Tab } from './state';
 interface TabEl {
   el: HTMLElement;
   title: HTMLElement;
-  close: HTMLElement;
 }
 
 /** The elements of the open tabs, by tab id: kept while the tab is open, so changes can animate. */
@@ -25,10 +24,11 @@ async function pick(id: number) {
 
 function build(id: number): TabEl {
   const title = h('span', { class: 'tab-title', ondblclick: () => id === activeTab.get() && pathOf(id) && startRename() });
-  const close = h('button', {
-    type: 'button',
+  // For the mouse only: a tab cannot hold a button, screen readers would take it for part of the name.
+  const close = h('span', {
     class: 'icon-btn tiny tab-close',
     title: 'Close tab',
+    'aria-hidden': 'true',
     html: icons.x,
     onclick: (e: MouseEvent) => (e.stopPropagation(), closeTab(id)),
   });
@@ -37,6 +37,7 @@ function build(id: number): TabEl {
     {
       class: 'tab',
       role: 'tab',
+      'aria-keyshortcuts': 'Delete',
       // On press, as in browsers. Not for the close button or a name being typed.
       onmousedown: (e: MouseEvent) => {
         if (e.button !== 0 || (e.target as HTMLElement).closest('.tab-close, .tab-rename')) return;
@@ -49,23 +50,30 @@ function build(id: number): TabEl {
       // Middle click closes, as in browsers and Obsidian.
       onauxclick: (e: MouseEvent) => e.button === 1 && (e.preventDefault(), closeTab(id)),
       onkeydown: (e: KeyboardEvent) => {
-        if (e.target === el && (e.key === 'Enter' || e.key === ' ')) (e.preventDefault(), void pick(id));
+        if (e.target !== el) return;
+        const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+        if (step) {
+          const list = tabs.get();
+          shown.get(list[(list.findIndex((t) => t.id === id) + step + list.length) % list.length].id)?.el.focus();
+        } else if (e.key === 'Enter' || e.key === ' ') void pick(id);
+        else if (e.key === 'Delete' || e.key === 'Backspace') closeTab(id);
+        else return;
+        e.preventDefault();
       },
     },
     title,
     close,
   );
-  return { el, title, close };
+  return { el, title };
 }
 
-function update({ el, title, close }: TabEl, t: Tab, on: boolean) {
+function update({ el, title }: TabEl, t: Tab, on: boolean) {
   const name = t.path ? displayName(t.path) : 'New tab';
   el.classList.toggle('active', on);
   el.setAttribute('aria-selected', String(on));
   el.tabIndex = on ? 0 : -1;
   el.title = t.path ? `${t.path} — double-click to rename` : 'New tab';
   if (title.textContent !== name) title.textContent = name;
-  close.setAttribute('aria-label', `Close ${name}`);
 }
 
 function render() {

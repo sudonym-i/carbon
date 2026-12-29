@@ -193,6 +193,11 @@ export function initPalette() {
       close();
     }
   });
+  // Another shortcut moved on to something else (not another window).
+  el.addEventListener('blur', (e) => {
+    const to = e.relatedTarget as Node | null;
+    if (to && !$('#palette').contains(to) && !$('#palette').inert) close(false);
+  });
   $('#palette').addEventListener('mousedown', (e) => {
     if (e.target === e.currentTarget) close();
   });

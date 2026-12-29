@@ -72,7 +72,8 @@ function buildToolbar(host: HTMLElement) {
     pageCount,
     h('button', { class: 'btn btn-sm btn-ghost', title: 'Export PDF', html: `${icons.download}<span>Export</span>`, onclick: () => doExport() }),
   );
-  body = h('div', { class: 'reading-body' });
+  // Focusable, so that the keyboard can scroll it.
+  body = h('div', { class: 'reading-body', tabindex: '0', role: 'region', 'aria-label': 'Pages' });
   host.replaceChildren(bar, body);
 
   const paint = () => {
@@ -367,6 +368,19 @@ function templateCard(t: Template, selected: boolean, props: Record<string, unkn
   );
 }
 
+/** Arrow keys move between templates. */
+function moveWithArrows(grid: HTMLElement, moved?: (id: string) => void) {
+  grid.addEventListener('keydown', (e) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const cards = [...grid.querySelectorAll<HTMLElement>('.tpl-card')];
+    const next = cards[(cards.indexOf(document.activeElement as HTMLElement) + step + cards.length) % cards.length];
+    next.focus();
+    moved?.(next.dataset.id!);
+  });
+}
+
 function togglePicker() {
   if (picker) return closePicker();
   const chosen = noteTemplate.get();
@@ -375,6 +389,7 @@ function togglePicker() {
       onclick: () => {
         closePicker();
         setTemplate(t);
+        templateBtn.focus();
       },
     }),
   );
@@ -382,10 +397,12 @@ function togglePicker() {
     'div',
     { class: 'tpl-picker', role: 'dialog', 'aria-label': 'Templates' },
     h('div', { class: 'tpl-picker-head' }, 'Template', h('span', {}, 'Applies to the page preview and PDF export. Folder settings and the note’s own rules still win.')),
-    h('div', { class: 'tpl-grid', role: 'listbox' }, ...cards),
+    h('div', { class: 'tpl-grid', role: 'listbox', 'aria-label': 'Template' }, ...cards),
   );
   $('#reading').append(picker);
-  lazyThumbs(picker.querySelector<HTMLElement>('.tpl-grid')!);
+  const grid = picker.querySelector<HTMLElement>('.tpl-grid')!;
+  lazyThumbs(grid);
+  moveWithArrows(grid);
   templateBtn.setAttribute('aria-expanded', 'true');
   (picker.querySelector('[aria-selected="true"]') as HTMLElement | null)?.focus();
 }
@@ -448,14 +465,14 @@ export function openExportDialog() {
       ),
     ),
   );
-  // Arrow keys move between templates.
+  moveWithArrows(grid, (id) => select(templateById(id)));
+  // Tab does not reach the buttons on every Mac.
   grid.addEventListener('keydown', (e) => {
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-    if (!step) return;
+    const card = (e.target as HTMLElement).closest<HTMLElement>('.tpl-card');
+    if (e.key !== 'Enter' || !card) return;
     e.preventDefault();
-    const i = (templates.findIndex((t) => t.id === chosen.id) + step + templates.length) % templates.length;
-    select(templates[i]);
-    grid.querySelector<HTMLElement>(`[data-id="${templates[i].id}"]`)?.focus();
+    select(templateById(card.dataset.id!));
+    dlg.close('export');
   });
   dlg.addEventListener('mousedown', (e) => {
     if (e.target === dlg) dlg.close('cancel');
@@ -514,8 +531,10 @@ export function initReading() {
     $('#editor').classList.toggle('hidden', on);
     host.classList.toggle('hidden', !on);
     animate(on ? host : $('#editor'), [{ opacity: 0 }, { opacity: 1 }], 140);
-    if (on) renderReading();
-    else {
+    if (on) {
+      renderReading();
+      body.focus();
+    } else {
       // Hidden pages would stay in the document while the user edits.
       clearReading();
       closePicker();

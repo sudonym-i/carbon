@@ -364,7 +364,10 @@ export function openSettingsDialog(initial?: 'python' | 'packages') {
       // Tab indents instead of leaving the field; Esc then Tab still moves focus.
       let escaped = false;
       ta.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') escaped = true;
+        if (e.key === 'Escape' && !escaped) {
+          escaped = true;
+          e.preventDefault(); // the next one closes the dialog
+        }
         if (e.key !== 'Tab' || e.shiftKey || escaped) return;
         e.preventDefault();
         document.execCommand('insertText', false, '  ');
@@ -540,7 +543,10 @@ export function openSettingsDialog(initial?: 'python' | 'packages') {
       search.select();
     }
   });
+  // What it shows is of this folder.
+  const stopWatching = vault.subscribe(() => dlg.close());
   dlg.addEventListener('close', () => {
+    stopWatching();
     dismissDialog(dlg);
     focusEditor();
   });

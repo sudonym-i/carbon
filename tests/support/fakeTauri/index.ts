@@ -30,8 +30,14 @@ export interface FakeTauri {
   opened: { cmd: string; args: unknown }[];
   /** Paths moved to the system trash. */
   trashed: string[];
+  /** What was in the files moved there. */
+  trashedTexts: string[];
   /** Make moving to the trash fail, as on a drive without one. */
   trashFails: boolean;
+  /** Makes commands fail, as a full disk or a missing permission does: the error, or nothing to go on. Tauri rejects with strings. */
+  fail: ((cmd: string, path: string) => string | undefined | false) | null;
+  /** Makes commands take a while, as on a network drive. */
+  delay: ((cmd: string) => Promise<unknown> | undefined) | null;
   /** Answers to `save-before-quit`: whether Carbon may quit. */
   quits: boolean[];
   windowTitle: string;
@@ -68,7 +74,10 @@ export function createFakeTauri(win: any): FakeTauri {
     openedPaths: [],
     opened: [],
     trashed: [],
+    trashedTexts: [],
     trashFails: false,
+    fail: null,
+    delay: null,
     quits: [],
     windowTitle: '',
     windowTheme: null,
@@ -84,6 +93,10 @@ export function createFakeTauri(win: any): FakeTauri {
   async function invoke(cmd: string, args: any = {}, options?: any): Promise<unknown> {
     fake.calls.push({ cmd, args });
     const fs = fake.fs;
+    const waiting = fake.delay?.(cmd);
+    if (waiting) await waiting;
+    const error = fake.fail?.(cmd, options?.headers?.path ? decodeURIComponent(options.headers.path) : (args?.path ?? args?.from ?? ''));
+    if (error) throw error;
     if (cmd.startsWith('plugin:fs|')) {
       const op = cmd.slice('plugin:fs|'.length);
       const opts = COMMANDS_WITH_BODY.has(cmd) ? JSON.parse(options?.headers?.options ?? 'null') : args.options;
@@ -111,9 +124,6 @@ export function createFakeTauri(win: any): FakeTauri {
           return fs.readDir(path);
         case 'remove':
           fs.remove(path, !!opts?.recursive);
-          return null;
-        case 'rename':
-          fs.rename(args.oldPath, args.newPath);
           return null;
         case 'stat':
         case 'lstat':
@@ -164,10 +174,17 @@ export function createFakeTauri(win: any): FakeTauri {
         return null;
       case 'trash_path':
         if (fake.trashFails) throw new Error('Could not move it to the trash: no trash here');
+        fake.trashedTexts.push(...fs.under(args.path).map((p) => fs.readText(p)));
         fs.remove(args.path, true);
         fake.trashed.push(args.path);
         return null;
+      case 'rename_item':
+        if (fs.exists(args.to) && !fs.isSame(args.from, args.to)) throw `Something is already at ${args.to}`;
+        fs.mkdir(args.to.slice(0, args.to.lastIndexOf('/')), true);
+        fs.rename(args.from, args.to);
+        return null;
       case 'write_note':
+        if (options.headers.new && fs.exists(decodeURIComponent(options.headers.path))) throw 'Could not write the note: File exists (os error 17)';
         fs.write(decodeURIComponent(options.headers.path), args as Uint8Array);
         return null;
       case 'finish_quit':
@@ -187,10 +204,18 @@ export function createFakeTauri(win: any): FakeTauri {
         const last = args.last;
         if (opened.length || !last || !fs.exists(last.path)) return { opened, last: null };
         const text = (path: string) => (fs.exists(path) ? fs.readText(path) : null);
-        if (last.kind === 'file') return { opened, last: { listing: null, settings: null, note: { path: last.path.split('/').pop(), text: text(last.path) } } };
+        // As it is on disk, or not at all: the frontend reads it again to say what is wrong.
+        const noteAt = (file: string, path: string) => {
+          try {
+            return { path, text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(fs.read(file)) };
+          } catch {
+            return null;
+          }
+        };
+        if (last.kind === 'file') return { opened, last: { listing: null, settings: null, note: noteAt(last.path, last.path.split('/').pop()) } };
         const listing = fs.scan(last.path);
         const note = last.notes.find((n: string) => listing.files.includes(n));
-        return { opened, last: { listing, settings: text(`${last.path}/.carbon/typst.json`), note: note ? { path: note, text: text(`${last.path}/${note}`) } : null } };
+        return { opened, last: { listing, settings: text(`${last.path}/.carbon/typst.json`), note: note ? noteAt(`${last.path}/${note}`, note) : null } };
       }
       case 'take_opened_paths': {
         const p = fake.openedPaths;

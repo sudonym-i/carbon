@@ -69,7 +69,10 @@ export function initShortcuts() {
       if (k === '=' || k === '+' || e.code === 'Equal' || e.code === 'NumpadAdd') zoomIn();
       else if (k === '-' || k === '_' || e.code === 'Minus' || e.code === 'NumpadSubtract') zoomOut();
       else if ((k === '0' || e.code === 'Digit0' || e.code === 'Numpad0') && !e.shiftKey) resetZoom();
-      else if (k === 'o' && e.shiftKey) openFolder();
+      else if (document.querySelector('dialog[open]')) {
+        // Nothing changes behind a dialog, and the browser's own shortcuts stay out of it too.
+        if (!'opensk,'.includes(k)) return;
+      } else if (k === 'o' && e.shiftKey) openFolder();
       else if (!vault.get()) {
         // Start screen: only opening things and the palette make sense.
         if (k === 'o') openFile();

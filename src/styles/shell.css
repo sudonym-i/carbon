@@ -754,6 +754,7 @@ body.tree-no-drop .tree-ghost {
   flex: 1;
   min-height: 0;
   overflow: auto; /* zoomed-in pages scroll sideways */
+  outline: none; /* focused as soon as it shows, like the editor */
   padding: 32px 24px 64px;
   background: color-mix(in srgb, var(--bg-subtle) 70%, var(--bg-app));
   transition: opacity var(--dur) var(--ease-out);
@@ -902,6 +903,9 @@ body.tree-no-drop .tree-ghost {
   font-size: 12px;
   line-height: 1.35;
   color: var(--text-faint);
+}
+.tpl-card[aria-selected='true'] .tpl-desc {
+  color: var(--text-muted);
 }
 @media (prefers-reduced-motion: reduce) {
   .tpl-thumb.loading::after {
@@ -1321,4 +1325,7 @@ body.tree-no-drop .tree-ghost {
 .appicon-default {
   display: block;
   color: var(--text-faint);
+}
+.appicon-opt:has(:checked) .appicon-default {
+  color: var(--text-muted);
 }

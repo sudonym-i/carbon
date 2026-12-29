@@ -23,14 +23,30 @@ type Pending = Arc<Mutex<HashMap<String, Sender<Value>>>>;
 
 struct Kernel {
   child: Child,
+  /// Python has exited and was waited for: its number can belong to someone else now.
+  collected: bool,
   stdin: ChildStdin,
   pending: Pending,
   python: PathBuf,
   cwd: PathBuf,
 }
 
+impl Kernel {
+  /// Send a signal to Python and to everything its cells started. Python
+  /// leads a process group of its own (see `command`).
+  #[cfg(unix)]
+  fn signal(&mut self, signal: libc::c_int) {
+    if !self.collected {
+      // SAFETY: plain syscall on the group of our own child.
+      unsafe { libc::killpg(self.child.id() as libc::pid_t, signal) };
+    }
+  }
+}
+
 impl Drop for Kernel {
   fn drop(&mut self) {
+    #[cfg(unix)]
+    self.signal(libc::SIGKILL);
     let _ = self.child.kill();
     let _ = self.child.wait();
     fail_all(&self.pending, "The kernel was stopped.");
@@ -408,6 +424,23 @@ pub async fn kernel_start(app: tauri::AppHandle, id: String, python: String, cwd
   blocking(move || start(&app, id, &python, PathBuf::from(cwd), Path::new(&root))).await
 }
 
+/// Python running the kernel script, in a process group of its own, so that
+/// what its cells start (a server, a shell command) stops with it.
+fn command(python: &Path, script: &Path, cwd: &Path) -> Command {
+  let mut cmd = Command::new(python);
+  cmd
+    .arg("-u")
+    .arg(script)
+    .current_dir(cwd)
+    .env("PYTHONIOENCODING", "utf-8")
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
+  #[cfg(unix)]
+  std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+  cmd
+}
+
 fn start(app: &tauri::AppHandle, id: String, python: &str, cwd: PathBuf, root: &Path) -> Result<String, String> {
   let kernels = app.state::<Kernels>();
   let python = resolve_python(python, root)?;
@@ -418,19 +451,13 @@ fn start(app: &tauri::AppHandle, id: String, python: &str, cwd: PathBuf, root: &
       if alive && k.python == python && k.cwd == cwd {
         return Ok(String::new());
       }
+      k.collected = !alive;
     }
     map.remove(&id)
   };
   drop(replaced);
 
-  let mut child = Command::new(&python)
-    .arg("-u")
-    .arg(script_path(app)?)
-    .current_dir(&cwd)
-    .env("PYTHONIOENCODING", "utf-8")
-    .stdin(Stdio::piped())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::piped())
+  let mut child = command(&python, &script_path(app)?, &cwd)
     .spawn()
     .map_err(|e| format!("Could not start {}: {e}", python.display()))?;
   let stdin = child.stdin.take().unwrap();
@@ -492,7 +519,7 @@ fn start(app: &tauri::AppHandle, id: String, python: &str, cwd: PathBuf, root: &
     }
   });
 
-  kernels.0.lock().unwrap().insert(id, Kernel { child, stdin, pending, python, cwd });
+  kernels.0.lock().unwrap().insert(id, Kernel { child, collected: false, stdin, pending, python, cwd });
   Ok(version)
 }
 
@@ -524,15 +551,15 @@ pub fn kernel_input(kernels: tauri::State<Kernels>, id: String, value: Option<St
   writeln!(k.stdin, "{line}").and_then(|_| k.stdin.flush()).map_err(|e| e.to_string())
 }
 
-/// Stop the running cell (KeyboardInterrupt). Windows has no SIGINT for a
+/// Stop the running cell (KeyboardInterrupt), and what it waits for: Python
+/// takes no notice while in `os.system`. Windows has no SIGINT for a
 /// child process, so there the kernel is stopped instead.
 #[tauri::command]
 pub fn kernel_interrupt(kernels: tauri::State<Kernels>, id: String) -> Result<(), String> {
   let mut map = kernels.0.lock().unwrap();
   #[cfg(unix)]
-  if let Some(k) = map.get(&id) {
-    // SAFETY: plain syscall on our own child's pid.
-    unsafe { libc::kill(k.child.id() as libc::pid_t, libc::SIGINT) };
+  if let Some(k) = map.get_mut(&id) {
+    k.signal(libc::SIGINT);
     return Ok(());
   }
   map.remove(&id);
@@ -762,6 +789,77 @@ mod tests {
     }
     assert!(all.ends_with(&s.text));
     assert!(s.text.chars().count() >= STREAM_SHOWN && s.text.len() <= 16 * STREAM_SHOWN);
+  }
+
+  /// Whether a process is there and not just waiting to be collected.
+  #[cfg(unix)]
+  fn is_running(pid: &str) -> bool {
+    let out = Command::new("ps").args(["-o", "stat=", "-p", pid]).output().unwrap();
+    let state = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    !state.is_empty() && !state.starts_with('Z')
+  }
+
+  /// A kernel with the real script and Python, and its next message.
+  #[cfg(unix)]
+  fn real_kernel(dir: &Path) -> (Kernel, impl FnMut() -> Value) {
+    let script = dir.join("kernel.py");
+    std::fs::write(&script, SCRIPT).unwrap();
+    let python = base_python().unwrap();
+    let mut child = command(&python, &script, dir).spawn().unwrap();
+    let stdin = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut next = move || serde_json::from_str(&lines.next().expect("a message").unwrap()).unwrap();
+    assert_eq!(Value::from("ready"), (next() as Value)["type"]);
+    (Kernel { child, collected: false, stdin, pending: Arc::default(), python, cwd: dir.into() }, next)
+  }
+
+  /// Runs `code`, which prints the pid of a process it started, and returns that.
+  #[cfg(unix)]
+  fn pid_printed_by(k: &mut Kernel, next: &mut impl FnMut() -> Value, code: &str) -> String {
+    writeln!(k.stdin, "{}", json!({ "id": "r", "code": code })).unwrap();
+    loop {
+      let m = next();
+      assert_eq!(m["type"], "stream", "{m}");
+      let text = m["text"].as_str().unwrap().trim().to_string();
+      if !text.is_empty() {
+        assert!(is_running(&text));
+        return text;
+      }
+    }
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn what_a_cell_started_stops_with_its_kernel() {
+    let dir = temp("group");
+    let (mut k, mut next) = real_kernel(&dir);
+    let pid = pid_printed_by(&mut k, &mut next, "import subprocess; print(subprocess.Popen(['sleep', '300']).pid)");
+    drop(k);
+    let end = Instant::now() + Duration::from_secs(5);
+    while is_running(&pid) && Instant::now() < end {
+      std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!is_running(&pid), "still running");
+    std::fs::remove_dir_all(&dir).unwrap();
+  }
+
+  /// `os.system` makes Python deaf to the interrupt until the command ends.
+  #[cfg(unix)]
+  #[test]
+  fn an_interrupt_reaches_a_shell_command_and_keeps_the_variables() {
+    let dir = temp("interrupt");
+    let (mut k, mut next) = real_kernel(&dir);
+    let code = "import os, threading\nx = 41\ndef say():\n  print(os.popen('pgrep -P %d sleep' % os.getpid()).read())\nthreading.Timer(0.5, say).start()\nos.system('exec sleep 20')";
+    pid_printed_by(&mut k, &mut next, code);
+    let start = Instant::now();
+    k.signal(libc::SIGINT);
+    while next()["type"] != "done" {}
+    assert!(start.elapsed() < Duration::from_secs(5));
+    writeln!(k.stdin, "{}", json!({ "id": "s", "code": "x + 1" })).unwrap();
+    let done = next();
+    assert_eq!(done["outputs"][0]["text"], "42\n", "{done}");
+    drop(k);
+    std::fs::remove_dir_all(&dir).unwrap();
   }
 
   #[test]

@@ -49,6 +49,10 @@ function saveIn(ms: number) {
  * Writes, renames and deletes run one after another. A save asked for while a
  * note is being renamed then finds its new path, instead of bringing the old
  * file back. A job must not wait for another one.
+ *
+ * The user can open another folder while any of this waits. So everything that
+ * waits holds on to the folder it started in: the same path in the other
+ * folder is another note.
  */
 let lastJob: Promise<unknown> = Promise.resolve();
 let jobs = 0;
@@ -62,23 +66,47 @@ function inTurn<T>(job: () => Promise<T>): Promise<T> {
 }
 
 /** Write a file as part of a job. */
-async function writeNow(path: string, content: string) {
+async function writeNow(v: Vault, path: string, content: string) {
+  if (vault.get() !== v) return v.write(path, content);
   const before = known.get(path);
   known.set(path, content);
   try {
-    await requireVault().write(path, content);
+    await v.write(path, content);
   } catch (e) {
+    if (vault.get() !== v) throw e;
     if (before === undefined) known.delete(path);
     else known.set(path, before);
     throw e;
   }
 }
 
-const write = (path: string, content: string) => inTurn(() => writeNow(path, content));
+/**
+ * How the disk may see a name: on macOS and Windows, `B.typ` is the same file
+ * as `b.typ`, and on macOS so is an accent stored as one character or as two.
+ */
+const folded = (path: string) => path.normalize('NFC').toLowerCase();
+
+/**
+ * A note other than `from` with unsaved edits is at `path` (or in it). It may be
+ * gone from disk, but its next save brings it back.
+ */
+const isUnsaved = (path: string, from?: string) =>
+  [...unsaved.keys()].some((p) => p !== from && `${folded(p)}/`.startsWith(`${folded(path)}/`));
+
+/** Create a note with its name as the title. False if there is something at `path` already, which is left alone. */
+const createFile = (v: Vault, path: string) =>
+  inTurn(async () => {
+    // Ask the disk, not the list: that one can be out of date, and does not know which names are the same.
+    if (isUnsaved(path) || (await v.exists(path))) return false;
+    const text = `= ${displayName(path)}\n\n`;
+    await v.create(path, text);
+    if (vault.get() === v) known.set(path, text);
+    return true;
+  });
 
 /** Write a note's unsaved edits as part of a job. Typing that comes in meanwhile stays unsaved. */
-async function saveNow(path: string, state: EditorState) {
-  await writeNow(path, state.doc.toString());
+async function saveNow(v: Vault, path: string, state: EditorState) {
+  await writeNow(v, path, state.doc.toString());
   if (unsaved.get(path) === state) unsaved.delete(path);
 }
 
@@ -89,12 +117,14 @@ let toldFailing = false;
 export function flushSave(): Promise<boolean> {
   clearTimeout(saveTimer);
   return inTurn(async () => {
-    if (!vault.get()) return true;
+    const v = vault.get();
+    if (!v) return true;
     let error: unknown;
     let failed = false;
     for (const [path, state] of [...unsaved]) {
+      if (vault.get() !== v) return true; // left without them, after being told
       try {
-        await saveNow(path, state);
+        await saveNow(v, path, state);
       } catch (e) {
         failed = true;
         error = e;
@@ -107,20 +137,33 @@ export function flushSave(): Promise<boolean> {
       saveIn(RETRY_DELAY);
       return false;
     }
-    toldFailing = quitRefused = false;
+    toldFailing = false;
     if (!unsaved.size && saveStatus.get() !== '') saveStatus.set('Saved');
     return true;
   });
 }
 
-/** Quitting was put off once because of edits that cannot be saved. */
-let quitRefused = false;
+/** What the user was told cannot be saved, when quitting or opening another folder was put off for it. */
+const told = { quit: new Map<string, EditorState>(), switch: new Map<string, EditorState>() };
+
+/**
+ * Save before the open notes are let go. False when that would lose edits. Asked
+ * again, only those the user knew of (`toldOf`) are left behind: not what was typed since.
+ */
+async function saveBeforeLeaving(how: keyof typeof told, toldOf = told[how]): Promise<boolean> {
+  // Again for what is typed while saving.
+  while (unsaved.size) {
+    if (await flushSave()) continue;
+    if ([...unsaved].every(([path, state]) => toldOf.get(path) === state)) return true;
+    told[how] = new Map(unsaved);
+    return false;
+  }
+  return true;
+}
 
 /** Save before Carbon quits. False to stay open: something is not saved, and the user has not been told yet. */
 export async function saveBeforeQuit(): Promise<boolean> {
-  if (!unsaved.size) return true;
-  if ((await flushSave()) || quitRefused) return true;
-  quitRefused = true;
+  if (await saveBeforeLeaving('quit')) return true;
   toast('Your last edits could not be saved. Quit again to close Carbon without them.', { kind: 'error', title: 'Not saved' });
   return false;
 }
@@ -133,7 +176,9 @@ const sameList = (a: string[], b: string[]) => a.length === b.length && a.every(
 const listVault = async (v: Vault | null): Promise<Listing> => (v ? v.scan() : { files: [], folders: [] });
 
 async function refreshFiles() {
-  const scan = await listVault(vault.get());
+  const v = vault.get();
+  const scan = await listVault(v);
+  if (vault.get() !== v) return;
   // Most passes find nothing new: leave the file tree alone then.
   batch(() => {
     if (!sameList(files.get(), scan.files)) files.set(scan.files);
@@ -252,7 +297,8 @@ async function showNow(path: string | null, superseded: () => boolean): Promise<
   let state = states.get(path);
   let text: string | undefined;
   if (!state) {
-    text = ready?.path === path ? ready.text : await requireVault().read(path);
+    const v = requireVault();
+    text = ready?.path === path ? v.adopt(path, ready.text) : await v.read(path);
     if (superseded()) return false;
     known.set(path, text);
   }
@@ -369,25 +415,42 @@ function restoreTabs(list: string[]): boolean {
   }
 }
 
+/** A path as the list has it: `Sub/new.typ` ends up in the folder `sub`, if there is one. */
+const asListed = (path: string) => (isListed(path) ? path : (files.get().find((f) => folded(f) === folded(path)) ?? path));
+
+/** Create a note (`name` can be in a subfolder: `sub/name`), or open the one that is already there. */
 export async function createNote(name: string) {
-  if (!vault.get() || needsFolder('create notes')) return '';
-  const path = `${name.replace(/[\\:*?"<>|]/g, '')}.typ`;
-  if (!files.get().includes(path)) await write(path, `= ${displayName(path)}\n\n`);
+  const v = vault.get();
+  if (!v || needsFolder('create notes')) return '';
+  const parts = name.split('/').map(cleanName);
+  if (parts.includes(null)) {
+    toast('Use a name that does not start with a dot.', { kind: 'error', title: 'Could not create note' });
+    return '';
+  }
+  let path = `${parts.join('/')}.typ`;
+  try {
+    await createFile(v, path);
+  } catch (e) {
+    toast(String((e as Error)?.message ?? e), { kind: 'error', title: 'Could not create note' });
+    return '';
+  }
   await refreshFiles();
+  if (vault.get() !== v) return '';
+  path = asListed(path);
   await openNote(path);
   return path;
 }
 
 export async function newNote() {
   if (!vault.get() || needsFolder('create notes')) return;
-  const list = files.get();
+  const v = requireVault();
   let n = 0;
   let name = 'Untitled';
-  while (list.includes(`${name}.typ`)) name = `Untitled ${++n}`;
+  while (await v.exists(`${name}.typ`)) name = `Untitled ${++n}`;
+  if (vault.get() !== v) return;
   // A new note gets its own tab, unless the current tab is empty.
   if (current.get()) await newTab();
-  await createNote(name);
-  startRename();
+  if (await createNote(name)) startRename();
 }
 
 /** Returns the name the note ended up with (unchanged if the rename was rejected). */
@@ -398,18 +461,21 @@ export async function renameCurrent(name: string): Promise<string> {
   if (!name || name === displayName(from)) return displayName(from);
   if (needsFolder('rename notes')) return displayName(from);
   const to = `${dirOf(from)}${name}.typ`;
-  if (files.get().includes(to)) {
-    toast(`A note named “${name}” already exists.`, { kind: 'error', title: 'Could not rename' });
-    return displayName(from);
-  }
   const v = requireVault();
-  const before = view().state;
   try {
-    await inTurn(async () => {
-      await saveNow(from, noteState(from) ?? before);
+    const renamed = await inTurn(async () => {
+      // Renamed, moved or deleted while this waited for its turn.
+      if (vault.get() !== v || !states.has(from)) return false;
+      // Renaming replaces what is there. Only in another case, what the disk finds there is the note itself.
+      if (folded(to) === folded(from) ? files.get().includes(to) : isUnsaved(to, from) || (await v.exists(to))) throw new Error(`A note named “${name}” already exists.`);
+      if (vault.get() !== v) return false;
+      const edits = unsaved.get(from);
+      if (edits) await saveNow(v, from, edits);
       await v.rename(from, to);
-      remap((p) => (p === from ? to : null));
+      if (vault.get() === v) remap((p) => (p === from ? to : null));
+      return true;
     });
+    if (!renamed) return displayName(from);
   } catch (e) {
     toast(String((e as Error).message ?? e), { kind: 'error', title: 'Could not rename' });
     return displayName(from);
@@ -438,17 +504,14 @@ export async function createNoteIn(dir: string, name: string): Promise<string> {
   }
   const path = `${dir}${clean}.typ`;
   const v = requireVault();
-  if (files.get().includes(path) || (await v.exists(path))) {
-    toast(`Something named “${clean}.typ” already exists here.`, { kind: 'error', title: 'Could not create note' });
-    return '';
-  }
   try {
-    await write(path, `= ${clean}\n\n`);
+    if (!(await createFile(v, path))) throw new Error(`Something named “${clean}.typ” already exists here.`);
   } catch (e) {
-    toast(String((e as Error).message ?? e), { kind: 'error', title: 'Could not create note' });
+    toast(String((e as Error)?.message ?? e), { kind: 'error', title: 'Could not create note' });
     return '';
   }
   await refreshFiles();
+  if (vault.get() !== v) return '';
   // Like ⌘N: a new note gets its own tab, unless the current tab is empty.
   if (current.get()) await newTab();
   await openNote(path);
@@ -492,6 +555,7 @@ function remap(moved: Moved) {
   const showing = current.get();
   if (showing) states.set(showing, view().state);
   onMoved(moved);
+  let before: string[] = [];
   for (const map of [known, states, unsaved] as Map<string, unknown>[]) {
     const entries = [...map].flatMap(([k, val]) => {
       const to = moved(k);
@@ -500,7 +564,15 @@ function remap(moved: Moved) {
     for (const [k] of entries) map.delete(k);
     for (const [, to, val] of entries) map.set(to, val);
   }
-  for (const p of files.get()) {
+  // The disk is listed again later; what waits for its turn needs to know now.
+  batch(() => {
+    const names = (list: string[]) => list.map((p) => moved(p) ?? p);
+    const list = inOrder({ files: names(files.get()), folders: names(folders.get()) });
+    before = files.get();
+    files.set(list.files);
+    folders.set(list.folders);
+  });
+  for (const p of before) {
     const to = moved(p);
     const tpl = to && store.get(vaultKey(`template:${p}`));
     if (!to || !tpl) continue;
@@ -526,27 +598,27 @@ function remap(moved: Moved) {
  */
 export async function moveItem(from: string, toDir: string): Promise<string> {
   if (!vault.get() || needsFolder('move notes')) return '';
-  const isDir = folders.get().includes(from);
   const name = from.split('/').pop()!;
   const to = toDir + name;
   if (to === from) return '';
-  if (isDir && toDir.startsWith(`${from}/`)) {
+  if (toDir.startsWith(`${from}/`)) {
     toast('A folder can’t be moved into itself.', { kind: 'error', title: 'Could not move' });
     return '';
   }
   const v = requireVault();
-  if (await v.exists(to)) {
-    const where = toDir ? `“${toDir.slice(0, -1).split('/').pop()}”` : 'the top folder';
-    toast(`Something named “${name}” is already in ${where}.`, { kind: 'error', title: 'Could not move' });
-    return '';
-  }
   // Write unsaved typing first, so it lands in the note before it moves.
   if (unsaved.size) await flushSave();
   const prefix = `${from}/`;
   try {
     await inTurn(async () => {
+      const isDir = folders.get().includes(from);
+      if (vault.get() !== v || !(isDir || files.get().includes(from))) throw new Error(`“${name}” is no longer there.`);
+      if (isUnsaved(to) || (await v.exists(to))) {
+        const where = toDir ? `“${toDir.slice(0, -1).split('/').pop()}”` : 'the top folder';
+        throw new Error(`Something named “${name}” is already in ${where}.`);
+      }
       await v.rename(from, to);
-      remap((p) => (p === from ? to : isDir && p.startsWith(prefix) ? to + p.slice(from.length) : null));
+      if (vault.get() === v) remap((p) => (p === from ? to : isDir && p.startsWith(prefix) ? to + p.slice(from.length) : null));
     });
   } catch (e) {
     toast(String((e as Error).message ?? e), { kind: 'error', title: 'Could not move' });
@@ -556,17 +628,28 @@ export async function moveItem(from: string, toDir: string): Promise<string> {
   return to;
 }
 
-/** Forget an open note that is gone from disk (state, template choice, tabs). */
-async function forget(path: string) {
-  unsaved.delete(path);
-  store.remove(vaultKey(`template:${path}`));
-  states.delete(path);
-  known.delete(path);
-  for (const t of tabs.get().filter((t) => t.path === path)) await closeTab(t.id);
+/**
+ * Forget the notes and folders that were just deleted (list, states, template
+ * choices), before anything else gets its turn: that may well be a new note
+ * under an old name. Returns their tabs, to close after the job.
+ */
+function forget(gone: (path: string) => boolean): Tab[] {
+  for (const p of files.get()) if (gone(p)) store.remove(vaultKey(`template:${p}`));
+  for (const map of [known, states, unsaved] as Map<string, unknown>[]) for (const p of [...map.keys()]) if (gone(p)) map.delete(p);
+  batch(() => {
+    files.set(files.get().filter((p) => !gone(p)));
+    folders.set(folders.get().filter((p) => !gone(p)));
+  });
+  return tabs.get().filter((t) => t.path !== null && gone(t.path));
+}
+
+async function closeTabs(list: Tab[]) {
+  for (const { id, path } of list) if (tabs.get().some((t) => t.id === id && t.path === path)) await closeTab(id);
 }
 
 export async function deleteNote(path: string) {
-  if (!vault.get() || needsFolder('delete notes')) return;
+  const v = vault.get();
+  if (!v || needsFolder('delete notes')) return;
   const ok = await confirmDialog({
     title: `Delete “${displayName(path)}”?`,
     body: `This note ${DELETED}`,
@@ -574,16 +657,22 @@ export async function deleteNote(path: string) {
     danger: true,
   });
   if (!ok) return focusEditor();
+  if (vault.get() !== v) return; // opened from Finder, say, while this asked
   // The last keystrokes go along: the note can come back from the trash.
   if (unsaved.has(path)) await flushSave();
+  let open: Tab[] = [];
   try {
-    await inTurn(() => requireVault().remove(path));
+    await inTurn(async () => {
+      if (vault.get() !== v || !(files.get().includes(path) || states.has(path))) throw new Error('It is no longer there.');
+      await v.remove(path);
+      if (vault.get() === v) open = forget((p) => p === path);
+    });
   } catch (e) {
     toast(String((e as Error).message ?? e), { kind: 'error', title: 'Could not delete' });
     return;
   }
+  await closeTabs(open);
   await refreshFiles();
-  await forget(path);
 }
 
 export async function deleteCurrent() {
@@ -593,7 +682,8 @@ export async function deleteCurrent() {
 
 /** Delete a folder (`sub` or `sub/deeper`) with everything in it, after asking. */
 export async function deleteFolder(dir: string) {
-  if (!dir || !vault.get() || needsFolder('delete folders')) return;
+  const v = vault.get();
+  if (!dir || !v || needsFolder('delete folders')) return;
   const prefix = `${dir}/`;
   const notes = files.get().filter((p) => p.startsWith(prefix));
   const name = dir.split('/').pop()!;
@@ -606,17 +696,22 @@ export async function deleteFolder(dir: string) {
     danger: true,
   });
   if (!ok) return focusEditor();
+  if (vault.get() !== v) return;
   // Save now: later, it would recreate a note inside the folder.
   if ([...unsaved.keys()].some((p) => p.startsWith(prefix))) await flushSave();
+  let open: Tab[] = [];
   try {
-    await inTurn(() => requireVault().removeDir(dir));
+    await inTurn(async () => {
+      if (vault.get() !== v || !folders.get().includes(dir)) throw new Error('It is no longer there.');
+      await v.removeDir(dir);
+      if (vault.get() === v) open = forget((p) => p === dir || p.startsWith(prefix));
+    });
   } catch (e) {
     toast(String((e as Error).message ?? e), { kind: 'error', title: 'Could not delete' });
     return;
   }
+  await closeTabs(open);
   await refreshFiles();
-  const open = new Set([...notes, ...states.keys(), ...unsaved.keys(), ...tabs.get().map((t) => t.path)].filter((p): p is string => !!p?.startsWith(prefix)));
-  for (const p of open) await forget(p);
 }
 
 // ---------------------------------------------------------------- watching
@@ -693,25 +788,30 @@ function difference(a: string, b: string): { from: number; to: number; insert: s
 async function onDiskChange(v: Vault, paths: string[], listing: boolean) {
   if (vault.get() !== v) return;
   if (listing) await refreshFiles();
+  if (vault.get() !== v) return;
   const changed = new Set(paths.map((p) => toRel(v, p)).filter((p): p is string => !!p));
   // An image a note shows changed: re-render it.
   if ([...changed].map(invalidateAsset).some(Boolean)) refreshAssets();
   for (const rel of changed) {
     if (!states.has(rel)) continue;
+    // Unsaved typing wins; it will be written shortly, also when the note is gone.
+    if (unsaved.has(rel)) continue;
     if (!isListed(rel)) {
       await closeGone(rel);
       continue;
     }
-    if (unsaved.has(rel)) continue; // unsaved typing wins; it will be written shortly
     let disk: string;
     try {
       disk = await v.read(rel);
     } catch {
       // Unreadable, or gone after all.
       if (!listing) await refreshFiles();
-      if (!isListed(rel) && states.has(rel)) await closeGone(rel);
+      if (vault.get() !== v) return;
+      if (!isListed(rel) && states.has(rel) && !unsaved.has(rel)) await closeGone(rel);
       continue;
     }
+    if (vault.get() !== v) return;
+    if (unsaved.has(rel)) continue; // typed while it was read
     const state = states.get(rel);
     if (!state || disk === known.get(rel) || disk === state.doc.toString()) continue;
     known.set(rel, disk);
@@ -789,9 +889,23 @@ export interface Preread {
   note: { path: string; text: string } | null;
 }
 
-/** Switch to another folder or file (or to none, which shows the start screen). */
-export async function loadVault(v: Vault | null, ready?: Preread) {
-  if (unsaved.size) await flushSave();
+let loadSeq = 0;
+
+/**
+ * Switch to another folder or file (or to none, which shows the start screen).
+ * False when another one was asked for meanwhile: that one wins. When this
+ * throws (the folder is gone, edits cannot be saved), things are as they were.
+ */
+export async function loadVault(v: Vault | null, ready?: Preread): Promise<boolean> {
+  const seq = ++loadSeq;
+  const toldBefore = told.switch; // not what another switch, still under way, will tell
+  const save = async () => {
+    if (!(await saveBeforeLeaving('switch', toldBefore))) throw new Error('Your last edits here could not be saved. Try again to go on without them.');
+  };
+  await save();
+  const [scan, applySettings] = await Promise.all([ready?.listing ? inOrder(ready.listing) : listVault(v), readSettings(v, ready?.settings)]);
+  await save(); // what was typed meanwhile
+  if (seq !== loadSeq) return false;
   showSeq++; // a note of the old folder still being read no longer gets shown
   opening.set(null);
   unwatch?.();
@@ -803,8 +917,6 @@ export async function loadVault(v: Vault | null, ready?: Preread) {
   current.set(null);
   editorState.set(null);
   tabs.set([]);
-  // Read the folder before switching, so a missing folder leaves things as they were.
-  const [scan, applySettings] = await Promise.all([ready?.listing ? inOrder(ready.listing) : listVault(v), readSettings(v, ready?.settings)]);
   preread = ready?.note ?? null;
   const list = scan.files;
   vault.set(v);
@@ -814,12 +926,13 @@ export async function loadVault(v: Vault | null, ready?: Preread) {
     files.set(list);
     folders.set(scan.folders);
   });
-  if (!v) return;
+  if (!v) return true;
   startWatching(v);
-  if (v instanceof FileVault) return openNote(v.file);
-  if (restoreTabs(list)) return activateTab(activeTab.get());
   const last = store.get(vaultKey('last'));
-  if (last && list.includes(last)) await openNote(last);
+  if (v instanceof FileVault) await openNote(v.file);
+  else if (restoreTabs(list)) await activateTab(activeTab.get());
+  else if (last && list.includes(last)) await openNote(last);
   else if (list.length) await openNote(list[0]);
   else await newNote();
+  return true;
 }

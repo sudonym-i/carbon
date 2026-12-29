@@ -50,7 +50,8 @@ const commands: Record<string, (args: any, options?: Options) => unknown> = {
   scan_folder: ({ path }) => store.scan(path),
   // No trash here: platform.ts has the app say so before it asks for this.
   trash_path: ({ path }) => store.remove(path),
-  write_note: (bytes, options) => store.write(decodeURIComponent(options!.headers.path), bytes),
+  write_note: (bytes, options) => store.write(decodeURIComponent(options!.headers.path), bytes, 'new' in options!.headers),
+  rename_item: ({ from, to }) => store.rename(from, to),
   watch_path: ({ path, onChange }) => store.watch(path, (events) => onChange.onmessage(events)),
   launch_milestones: () => undefined,
   set_app_icon: setAppIcon,

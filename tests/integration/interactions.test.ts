@@ -10,7 +10,7 @@ function slowReads(...paths: string[]) {
   const invoke = internals.invoke;
   const waiting = new Map<string, () => void>();
   internals.invoke = async (cmd: string, args: any, options: any) => {
-    if (cmd === 'plugin:fs|read_text_file' && paths.includes(args.path)) await new Promise<void>((r) => waiting.set(args.path, r));
+    if (cmd === 'plugin:fs|read_file' && paths.includes(args.path)) await new Promise<void>((r) => waiting.set(args.path, r));
     return invoke(cmd, args, options);
   };
   return async (path: string) => (await until(() => waiting.get(path)))();

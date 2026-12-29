@@ -8,8 +8,9 @@ import { EditorView } from '@codemirror/view';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open } from '@tauri-apps/plugin-dialog';
 import { readFile } from '@tauri-apps/plugin-fs';
-import { baseName, FileVault } from '../vault';
+import { baseName, FileVault, type Vault } from '../vault';
 import { $ } from './dom';
+import { updateNote } from './notes';
 import { current, dirOf, reading, requireVault, vault, view } from './state';
 import { toast } from './ui';
 
@@ -27,9 +28,15 @@ function relativeTo(dir: string, target: string): string {
   return [...from.slice(i).map(() => '..'), ...to.slice(i)].join('/');
 }
 
+/** Where images go: the user can open another note or folder while they are copied. */
+interface Target {
+  v: Vault;
+  note: string;
+}
+const target = (): Target => ({ v: requireVault(), note: current.get()! });
+
 /** A free `assets/<name>` path: `photo.png`, `photo 2.png`, … */
-async function freeAssetPath(name: string): Promise<string> {
-  const v = requireVault();
+async function freeAssetPath(v: Vault, name: string): Promise<string> {
   const dot = name.lastIndexOf('.');
   const stem = (dot > 0 ? name.slice(0, dot) : name).replace(/[\\/"]/g, '-') || 'image';
   const ext = dot > 0 ? name.slice(dot) : '.png';
@@ -40,48 +47,52 @@ async function freeAssetPath(name: string): Promise<string> {
 }
 
 /** Vault-relative path for an absolute file path inside the vault, else null. */
-function insideVault(abs: string): string | null {
-  const v = vault.get();
-  if (!v || v instanceof FileVault) return null;
+function insideVault(v: Vault, abs: string): string | null {
+  if (v instanceof FileVault) return null;
   const root = v.root.replace(/[\\/]+$/, '');
   if (!abs.startsWith(root) || !/[\\/]/.test(abs[root.length] ?? '')) return null;
   return abs.slice(root.length + 1).replace(/\\/g, '/');
 }
 
-/** Store bytes as a new attachment; returns its vault path. */
-async function saveAsset(name: string, bytes: Uint8Array): Promise<string> {
-  const path = await freeAssetPath(name);
-  await requireVault().writeBytes(path, bytes);
-  return path;
+let lastSave: Promise<unknown> = Promise.resolve();
+/** Store bytes as a new attachment; returns its vault path. One after another, so that two never pick the same free name. */
+function saveAsset(v: Vault, name: string, bytes: Uint8Array): Promise<string> {
+  const saved = lastSave.then(async () => {
+    const path = await freeAssetPath(v, name);
+    await v.writeBytes(path, bytes);
+    return path;
+  });
+  lastSave = saved.catch(() => undefined);
+  return saved;
 }
 
 /** Bring an image on disk into the vault (if needed); returns its vault path. */
-async function importFile(abs: string): Promise<string> {
-  return insideVault(abs) ?? saveAsset(baseName(abs), await readFile(abs));
+async function importFile(v: Vault, abs: string): Promise<string> {
+  return insideVault(v, abs) ?? saveAsset(v, baseName(abs), await readFile(abs));
 }
 
 /**
  * Insert `#image(...)` lines for vault paths, each on its own line so it
  * renders as a block: at `pos`, or below the line holding it when it has text.
  */
-function insertImages(paths: string[], pos?: number) {
-  const note = current.get();
-  if (!note || !paths.length) return;
-  const ed = view();
-  const { doc } = ed.state;
-  const line = doc.lineAt(pos ?? ed.state.selection.main.head);
+function insertImages({ v, note }: Target, paths: string[], pos?: number) {
+  if (!paths.length) return;
   const dir = dirOf(note);
   const body = paths.map((p) => `#image("${relativeTo(dir, p).replace(/["\\]/g, '\\$&')}")`).join('\n');
-  const empty = line.text.trim() === '';
-  const at = empty ? line.from : line.to;
-  const to = empty ? line.to : at;
-  const insert = (empty ? '' : '\n') + body + (to === doc.length ? '\n' : '');
-  ed.dispatch({
-    changes: { from: at, to, insert },
-    selection: { anchor: at + insert.length },
-    scrollIntoView: true,
-    userEvent: 'input.image',
+  const inserted = vault.get() === v && updateNote(note, ({ doc, selection }) => {
+    const line = doc.lineAt(Math.min(pos ?? selection.main.head, doc.length));
+    const empty = line.text.trim() === '';
+    const at = empty ? line.from : line.to;
+    const to = empty ? line.to : at;
+    const insert = (empty ? '' : '\n') + body + (to === doc.length ? '\n' : '');
+    return {
+      changes: { from: at, to, insert },
+      selection: { anchor: at + insert.length },
+      scrollIntoView: true,
+      userEvent: 'input.image',
+    };
   });
+  if (!inserted) toast(`The note was closed before the image was there. It is in “${v.name}”: ${paths.join(', ')}`, { title: 'Image not inserted' });
 }
 
 function canInsert(): boolean {
@@ -100,19 +111,20 @@ function report(e: unknown) {
 /** Pick image files and insert them at the cursor. */
 export async function insertImage() {
   if (!canInsert()) return;
+  const into = target();
   const picked = await open({
     title: 'Insert image',
     multiple: true,
-    defaultPath: requireVault().root,
+    defaultPath: into.v.root,
     filters: [{ name: 'Images', extensions: IMAGE_EXTENSIONS }],
   });
   const list = Array.isArray(picked) ? picked : picked ? [picked] : [];
   if (!list.length) return;
   try {
     const paths: string[] = [];
-    for (const abs of list) paths.push(await importFile(abs));
+    for (const abs of list) paths.push(await importFile(into.v, abs));
     reading.set(false);
-    insertImages(paths);
+    insertImages(into, paths);
     view().focus();
   } catch (e) {
     report(e);
@@ -134,14 +146,15 @@ export const imagePaste = EditorView.domEventHandlers({
     if (!items.length) return false;
     e.preventDefault();
     if (!canInsert()) return true;
+    const into = target();
     const pos = view().state.selection.main.head;
     (async () => {
       const paths: string[] = [];
       for (const f of items) {
         const name = f.name && isImage(f.name) && f.name !== 'image.png' ? f.name : pastedName(f.type);
-        paths.push(await saveAsset(name, new Uint8Array(await f.arrayBuffer())));
+        paths.push(await saveAsset(into.v, name, new Uint8Array(await f.arrayBuffer())));
       }
-      insertImages(paths, Math.min(pos, view().state.doc.length));
+      insertImages(into, paths, pos);
     })().catch(report);
     return true;
   },
@@ -167,10 +180,12 @@ async function initDrop() {
     const images = p.paths.filter(isImage);
     const at = overEditor(p.position);
     if (!images.length || !at || !canInsert()) return;
+    const into = target();
+    const pos = view().posAtCoords(at) ?? undefined;
     try {
       const paths: string[] = [];
-      for (const abs of images) paths.push(await importFile(abs));
-      insertImages(paths, view().posAtCoords(at) ?? undefined);
+      for (const abs of images) paths.push(await importFile(into.v, abs));
+      insertImages(into, paths, pos);
       view().focus();
     } catch (err) {
       report(err);
