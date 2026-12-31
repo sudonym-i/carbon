@@ -13,3 +13,14 @@ if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
   }, { rootMargin: '0px 0px -5%' });
   for (const el of document.querySelectorAll('[data-reveal]')) seen.observe(el);
 }
+
+/* The note to click in: like the app, it shows the markup only where the cursor is. */
+const bits = [...document.querySelectorAll('.bit')];
+const show = (bit) => {
+  for (const el of bits) {
+    el.classList.toggle('on', el === bit);
+    el.setAttribute('aria-pressed', String(el === bit));
+  }
+};
+for (const bit of bits) bit.addEventListener('click', () => show(bit));
+show(document.querySelector('.bit.on'));
