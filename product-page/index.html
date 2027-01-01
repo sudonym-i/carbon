@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Carbon, a live-preview editor for Typst</title>
-<meta name="description" content="Carbon is a free, open-source editor for Typst. Headings, bold text and equations look finished as you write, and the markup appears only where your cursor is.">
+<meta name="description" content="Free, open-source live-preview editor for Typst. Formatted text and equations in one view; plain .typ markup appears only at your cursor.">
 <meta name="theme-color" content="#070707">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Carbon">
 <meta property="og:url" content="https://carbon-editor.fly.dev/">
 <meta property="og:title" content="Carbon, a live-preview editor for Typst">
-<meta property="og:description" content="Carbon is a free, open-source editor for Typst. Headings, bold text and equations look finished as you write, and the markup appears only where your cursor is.">
+<meta property="og:description" content="Free, open-source live-preview editor for Typst. Formatted text and equations in one view; plain .typ markup appears only at your cursor.">
 <meta property="og:image" content="https://carbon-editor.fly.dev/share.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -29,6 +29,7 @@
     </picture>
     <div class="cover"><h1 class="wordmark" aria-label="Carbon"><span data-letter="C"><span>C</span></span><span data-letter="a"><span>a</span></span><span data-letter="r"><span>r</span></span><span data-letter="b"><span>b</span></span><span data-letter="o"><span>o</span></span><span data-letter="n"><span>n</span></span></h1>
       <p class="tagline">Write markup that exports 1:1 to PDF.</p>
+      <p class="sub">Free, open-source live-preview editor for Typst.</p>
       <p class="actions"><a class="button main" href="https://carbon-editor-web.fly.dev/">Try it in your browser</a><a class="button" href="https://github.com/sudonym-i/carbon">View on GitHub</a></p>
     </div>
     <picture class="window">
@@ -41,8 +42,12 @@
   <section class="feature page">
     <div class="text">
       <h2 data-reveal>Write on the page, not beside it</h2>
-      <p data-reveal><a href="https://typst.app">Typst</a> turns plain text into typeset documents, as LaTeX does, with much lighter markup. It’s usually written in a split screen: source on the left, result on the right.</p>
-      <p data-reveal>Carbon puts both in one place. Your text looks finished as you type, and the markup appears only where your cursor is. The file stays plain Typst, so it compiles without Carbon.</p>
+      <p data-reveal><a href="https://typst.app">Typst</a> gives you LaTeX-quality typesetting with lighter markup. Carbon edits it directly on the page — no split screen.</p>
+      <ul class="points" data-reveal>
+        <li>Text and equations look finished as you type</li>
+        <li>Markup appears only at your cursor</li>
+        <li>Plain <code>.typ</code> files compile without Carbon</li>
+      </ul>
     </div>
     <div class="demo" data-reveal>
       <div class="note">
@@ -51,7 +56,7 @@
         <button class="bit math" type="button"><code>$ T = 2 pi sqrt(L / g)<b></b> $</code><svg viewBox="-1 -1 63 39" width="126" height="78" fill="currentColor" role="img" aria-label="T equals 2 pi times the square root of L over g"><path transform="translate(0.000 22.572) scale(.012 -.012)" d="M344 631C344 628 343 621 340 611L208 83C204 68 200 59 197 55C188 44 154 39 94 39C63 39 49 42 49 16C49 5 56 0 69 0C120 0 192 4 235 3L317 2C331 2 386 0 403 0C420 0 428 8 428 24C428 34 416 39 391 39C339 39 309 41 300 46C297 48 295 52 295 58L430 603C433 617 436 626 439 629C443 635 467 638 511 638C566 638 604 634 623 625C642 616 652 595 652 561C652 543 649 517 644 483C642 475 641 469 641 464C641 453 646 447 657 447C666 447 672 456 675 473L702 645C703 650 704 656 704 662C704 672 694 677 673 677L125 677C99 677 97 674 89 655L30 481C27 472 25 466 24 462C24 452 29 447 40 447C48 447 55 455 60 470C85 543 110 588 133 607C159 628 209 638 282 638L321 638C332 638 344 639 344 631Z"/><path transform="translate(12.117 22.572) scale(.012 -.012)" d="M698 367L80 367C64 367 56 359 56 344C56 329 64 321 80 321L698 321C714 321 722 329 722 344C722 356 711 367 698 367ZM698 179L80 179C64 179 56 171 56 156C56 141 64 133 80 133L698 133C714 133 722 141 722 156C722 169 711 179 698 179Z"/><path transform="translate(24.787 22.572) scale(.012 -.012)" d="M237 666C186 666 143 648 106 612C69 576 50 534 50 483C50 449 75 424 106 424C136 424 161 450 161 480C161 513 137 536 105 536C102 536 100 536 98 535C117 584 161 627 224 627C306 627 352 556 352 470C352 403 318 331 250 255L62 43C49 28 50 29 50 0L421 0L450 180L417 180C409 129 402 100 396 91C391 86 361 84 306 84L139 84L236 179C304 243 390 312 419 365C439 400 449 435 449 470C449 588 357 666 237 666Z"/><path transform="translate(30.787 22.572) scale(.012 -.012)" d="M524 431L194 431C153 431 117 415 88 384C74 369 27 305 27 292C31 285 31 279 43 279C50 279 56 283 62 292C94 341 135 366 184 366L235 366C212 279 170 172 110 45C105 33 102 24 102 19C102 -1 113 -11 134 -11C153 -11 167 0 176 21C194 78 207 122 214 152L269 366L372 366C345 247 331 164 331 117C331 68 342 -11 379 -11C400 -11 423 9 423 30C423 35 421 43 417 53C398 100 389 153 389 214C389 261 395 312 406 366L515 366C550 366 567 378 567 403C567 426 549 431 524 431Z"/><path transform="translate(37.927 21.576) scale(.012 -.012)" d="M467 -982L254 263L117 -8C114 -14 112 -19 111 -22C111 -26 117 -34 130 -45L194 81L422 -1250C459 -1250 465 -1250 471 -1221L1020 1726C1020 1742 1012 1750 996 1750C983 1750 975 1739 971 1717Z"/><path d="M49.927 0.576h10.572v.576h-10.572z"/><path transform="translate(51.127 14.448) scale(.012 -.012)" d="M520 667C520 678 513 683 500 683L354 680L223 683C208 684 200 676 200 659C200 652 203 647 209 646C218 645 226 644 231 644C262 643 279 641 284 640C289 639 292 636 292 631C292 629 291 623 288 613L156 82C150 60 140 47 125 42C119 40 101 39 70 39C49 39 39 31 39 15C39 5 49 0 70 0L527 0C552 0 554 0 561 19L639 233C642 240 643 245 643 248C643 258 638 263 627 263C617 263 612 254 607 240C588 191 570 154 555 131C518 75 455 39 363 39L270 39C259 39 252 39 249 40C242 40 239 42 239 45C239 47 241 54 244 67L377 601C383 624 396 637 415 642C421 643 442 644 478 644C506 644 520 644 520 667Z"/><path transform="translate(52.201 30.804) scale(.012 -.012)" d="M15 -141C15 -184 60 -205 150 -205C197 -205 241 -193 280 -170C324 -144 351 -109 362 -66L471 373C473 383 474 389 474 392C474 412 463 422 442 422C420 422 406 410 399 387C377 424 347 442 310 442C246 442 189 410 140 346C95 286 72 223 72 158C72 71 123 -3 207 -3C246 -3 282 14 315 47L285 -71C256 -140 211 -175 148 -175C122 -175 100 -173 82 -169C103 -158 113 -141 113 -118C113 -93 99 -80 72 -80C40 -80 15 -109 15 -141ZM356 392C376 371 386 351 386 331C386 330 385 325 383 318L336 129C330 106 313 82 286 60C259 38 233 27 210 27C170 27 150 56 150 114C150 169 184 291 204 327C235 384 270 412 311 412C329 412 344 405 356 392Z"/><path d="M51.127 19.284h8.172v.576h-8.172z"/></svg></button>
         <p>For a better figure, time <button class="bit strong" type="button"><i>*</i>ten<b></b> swings<i>*</i></button> and divide.</p>
       </div>
-      <p class="hint">Click the heading, the equation or an underlined word to see its markup.</p>
+      <p class="hint">Click the heading, an underlined word, or the equation.</p>
     </div>
   </section>
 
@@ -62,7 +67,7 @@
     </picture>
     <div class="text">
       <h2 data-reveal>Edit equations in place</h2>
-      <p data-reveal>Click an equation and its code opens on the spot, with the typeset result updating just below. Click away and only the equation is left.</p>
+      <p data-reveal>Click an equation to edit its code with a live preview. Click away to hide it.</p>
     </div>
     <picture data-reveal>
       <source type="image/avif" media="(max-width: 700px)" srcset="images/equations-small.avif" width="1200" height="1120">
@@ -73,8 +78,8 @@
 
   <section class="feature reference">
     <div class="text">
-      <h2 data-reveal>Look up any symbol by name</h2>
-      <p data-reveal>If you know the LaTeX command, search for that: <code>\leq</code> finds ≤. Click a symbol to insert it. The same panel holds a Typst reference with examples you can insert.</p>
+      <h2 data-reveal>Look up any symbol</h2>
+      <p data-reveal>Search by name or LaTeX (<code>\leq</code> → ≤) and click to insert. Built-in Typst reference, offline.</p>
     </div>
     <picture data-reveal>
       <source type="image/avif" media="(max-width: 700px)" srcset="images/reference-small.avif" width="1200" height="1120">
@@ -86,7 +91,7 @@
   <section class="feature pages">
     <div class="text">
       <h2 data-reveal>Choose the layout last</h2>
-      <p data-reveal>Turn the same note into a two-column paper, slides, a poster, a book, a worksheet or flashcards. The preview shows the exact pages you’ll get when you export the PDF.</p>
+      <p data-reveal>Preview and export the exact PDF in 7 templates: two-column paper, slides, poster, book, worksheet, flashcards, or plain.</p>
     </div>
     <picture data-reveal>
       <source type="image/avif" media="(max-width: 700px)" srcset="images/pages-small.avif" width="1200" height="1120">
@@ -98,8 +103,8 @@
   <section class="feature python">
     <div class="text">
       <h2 data-reveal>Run Python inside a note</h2>
-      <p data-reveal>Press Shift+Enter in a block of code, and its output appears underneath, Matplotlib plots included. The output is saved in the file, next to the code that made it.</p>
-      <p data-reveal>Python needs the desktop app, and nothing runs until you ask.</p>
+      <p data-reveal>Press <kbd>Shift+Enter</kbd> to run a code block. Output and Matplotlib plots save directly below it.</p>
+      <p class="meta" data-reveal>Desktop app only · Runs only when you ask</p>
     </div>
     <picture data-reveal>
       <source type="image/avif" srcset="images/python.avif">
@@ -110,7 +115,7 @@
   <section class="feature speed">
     <div class="text">
       <h2 data-reveal>Long notes don’t slow it down</h2>
-      <p data-reveal>This journal is 38,300 words long. Letters still appear the moment you type them.</p>
+      <p data-reveal>38,300 words. Still instant as you type.</p>
     </div>
     <picture data-reveal>
       <source type="image/avif" media="(max-width: 700px)" srcset="images/speed-small.avif" width="1200" height="1120">
@@ -128,12 +133,21 @@
     <div class="ways">
       <div data-reveal>
         <h3>In your browser</h3>
-        <p>Opens straight away, with nothing to install and no account. Notes are saved in your browser and never uploaded. Clearing the site’s data deletes them, so download a copy of anything you want to keep.</p>
+        <ul class="points">
+          <li>Nothing to install, no account</li>
+          <li>Notes stay local — never uploaded</li>
+        </ul>
+        <p class="caveat">Clearing site data deletes notes; download copies to keep.</p>
         <a class="button main" href="https://carbon-editor-web.fly.dev/">Try it in your browser</a>
       </div>
       <div data-reveal>
         <h3>On your computer</h3>
-        <p>Works offline, edits the .typ files in your own folders, and runs Python. Carbon is at version 0.1 and has no installer yet, so you build it from source. It runs on macOS, Windows and Linux, and gets the most testing on macOS.</p>
+        <ul class="points">
+          <li>Offline, edits local <code>.typ</code> folders</li>
+          <li>Runs Python cells on demand</li>
+          <li>macOS, Windows &amp; Linux (best tested on macOS)</li>
+        </ul>
+        <p class="caveat">v0.1 — build from source (no installer yet).</p>
         <a class="button" href="https://github.com/sudonym-i/carbon#installation">Read the build steps</a>
       </div>
     </div>
